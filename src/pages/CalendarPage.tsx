@@ -3,11 +3,13 @@ import { addMonths, format, startOfMonth } from 'date-fns'
 import { CalendarPlus, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react'
 import type { CalendarItem } from '@/lib/types'
 import { Button } from '@/components/ui/button'
+import { Tooltip } from '@/components/ui/tooltip'
 import { useCalendar, useItems } from '@/features/calendar/queries'
 import { MonthWizard } from '@/features/calendar/MonthWizard'
 import { MonthGrid } from '@/features/calendar/MonthGrid'
 import { TrackingHeader } from '@/features/calendar/TrackingHeader'
 import { ItemDrawer } from '@/features/calendar/ItemDrawer'
+import { useOpenAIKeyStatus } from '@/features/settings/queries'
 
 export function CalendarPage() {
   const [monthDate, setMonthDate] = useState(() => startOfMonth(new Date()))
@@ -20,6 +22,29 @@ export function CalendarPage() {
 
   const selectedItem = selected ? (items.data?.find((i) => i.id === selected.id) ?? selected) : null
   const hasPlan = !!calendar.data && calendar.data.status !== 'draft'
+
+  const openaiKeyStatus = useOpenAIKeyStatus()
+  const noKey = openaiKeyStatus.isSuccess && openaiKeyStatus.data.hasKey === false
+
+  const planButton = (
+    <Button
+      onClick={() => setWizardOpen(true)}
+      variant={hasPlan ? 'secondary' : 'primary'}
+      disabled={noKey}
+    >
+      {hasPlan ? (
+        <>
+          <RefreshCw className="size-4" />
+          Regenerate month
+        </>
+      ) : (
+        <>
+          <CalendarPlus className="size-4" />
+          Plan this month
+        </>
+      )}
+    </Button>
+  )
 
   return (
     <div className="space-y-4">
@@ -36,19 +61,7 @@ export function CalendarPage() {
           </Button>
         </div>
 
-        <Button onClick={() => setWizardOpen(true)} variant={hasPlan ? 'secondary' : 'primary'}>
-          {hasPlan ? (
-            <>
-              <RefreshCw className="size-4" />
-              Regenerate month
-            </>
-          ) : (
-            <>
-              <CalendarPlus className="size-4" />
-              Plan this month
-            </>
-          )}
-        </Button>
+        {noKey ? <Tooltip label="Add your OpenAI API key in Settings first">{planButton}</Tooltip> : planButton}
       </div>
 
       {calendar.data?.status === 'generating' && (
@@ -85,10 +98,19 @@ export function CalendarPage() {
             Set your posting frequency, monthly goal, and themes — the AI will lay out the whole
             month with suggested dates and times.
           </p>
-          <Button onClick={() => setWizardOpen(true)}>
-            <CalendarPlus className="size-4" />
-            Plan this month
-          </Button>
+          {noKey ? (
+            <Tooltip label="Add your OpenAI API key in Settings first">
+              <Button disabled>
+                <CalendarPlus className="size-4" />
+                Plan this month
+              </Button>
+            </Tooltip>
+          ) : (
+            <Button onClick={() => setWizardOpen(true)}>
+              <CalendarPlus className="size-4" />
+              Plan this month
+            </Button>
+          )}
         </div>
       )}
 

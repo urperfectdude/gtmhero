@@ -9,6 +9,8 @@ import type { CalendarItem, ItemGeneration } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { Tooltip } from '@/components/ui/tooltip'
 import { Textarea } from '@/components/ui/field'
+import { OpenAIKeyGateBanner } from '@/components/ui/openai-key-gate-banner'
+import { isNoOpenAIKeyError } from '@/lib/aiGate'
 import { cn } from '@/lib/utils'
 import { useGenerations } from './queries'
 
@@ -193,7 +195,12 @@ export function GenerationPanel({ item }: { item: CalendarItem }) {
         </section>
       )}
 
-      {error && <p className="text-sm text-red-600">{error.message}</p>}
+      {error &&
+        (isNoOpenAIKeyError(error) ? (
+          <OpenAIKeyGateBanner />
+        ) : (
+          <p className="text-sm text-red-600">{error.message}</p>
+        ))}
 
       {/* ── Publishing (v2) ──────────────────────────────────────── */}
       <section className="border-t border-zinc-100 pt-4">

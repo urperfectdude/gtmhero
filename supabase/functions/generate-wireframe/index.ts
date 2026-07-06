@@ -5,6 +5,8 @@ import { corsHeaders, errorResponse, jsonResponse } from '../_shared/cors.ts'
 import { adminClient, requireUser } from '../_shared/supabase.ts'
 import { chatJSON } from '../_shared/openai.ts'
 import { contextToPrompt, getCurrentContext } from '../_shared/context.ts'
+import { resolveOpenAIKey } from '../_shared/keys.ts'
+import { aiErrorResponse } from '../_shared/errors.ts'
 
 const CAROUSEL_SLIDES = 5
 
@@ -28,6 +30,8 @@ Deno.serve(async (req) => {
       return errorResponse('Video generation is coming soon.', 422)
     }
 
+    const apiKey = await resolveOpenAIKey(admin, user.id)
+
     const context = await getCurrentContext(admin, user.id)
     const slideCount = item.content_type === 'carousel' ? CAROUSEL_SLIDES : 1
 
@@ -48,6 +52,7 @@ Deno.serve(async (req) => {
         : ''
 
     const result = await chatJSON<{ slides: { ascii: string }[] }>(
+      apiKey,
       `You design social media graphics as ASCII wireframes for user approval before image generation.
 Return JSON: {"slides": [{"ascii": "..."}]} with exactly ${slideCount} slide(s).
 Each wireframe is a square-ish ASCII box (max ~44 chars wide, ~22 lines) drawn with +,-,| borders showing the layout zones AND the final on-image copy, e.g.:
@@ -110,7 +115,6 @@ FORMAT: ${item.content_type}${previousBlock}`,
 
     return jsonResponse({ generations: inserted })
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err)
-    return errorResponse(message, message === 'Unauthorized' ? 401 : 500)
+    return aiErrorResponse(err)
   }
 })

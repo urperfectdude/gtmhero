@@ -32,14 +32,16 @@ v1 is download-only.
 
 1. Create a project at [supabase.com](https://supabase.com) and note the **Project ref**,
    **Project URL**, **anon key**, **database password**, and a **personal access token**.
-2. Set the OpenAI key for Edge Functions:
+2. Nothing to set for OpenAI — gtmhero is bring-your-own-key (BYOK): each user adds and
+   validates their own OpenAI API key from the in-app Settings page (stored in Supabase Vault,
+   never read from a project-wide secret). Link the project so migrations/functions can deploy:
    ```sh
    supabase login
    supabase link --project-ref <PROJECT_REF>
-   supabase secrets set OPENAI_API_KEY=sk-...
    ```
-   Optional overrides: `OPENAI_CHAT_MODEL` (default `gpt-5`), `OPENAI_IMAGE_MODEL`
-   (default `gpt-image-1`), `OPENAI_IMAGE_QUALITY` (default `medium`).
+   Optional model-choice overrides (not credentials, still project-level secrets):
+   `OPENAI_CHAT_MODEL` (default `gpt-5`), `OPENAI_IMAGE_MODEL` (default `gpt-image-1`),
+   `OPENAI_IMAGE_QUALITY` (default `medium`).
 3. First deploy (afterwards CI does this on every push touching `supabase/`):
    ```sh
    supabase db push
@@ -69,13 +71,15 @@ npm run dev
 ```
 
 Edge Functions can run locally against your project with
-`supabase functions serve --env-file <file with OPENAI_API_KEY>`.
+`supabase functions serve --env-file supabase/.env.local` (no `OPENAI_API_KEY` needed there
+anymore — add a real key through the running app's Settings page to exercise AI features).
 
 ## Repo map
 
-- `src/pages` — Calendar (grid, wizard, drawer), Business Context, and Onboarding pages
+- `src/pages` — Calendar (grid, wizard, drawer), Business Context, Settings, and Onboarding pages
 - `src/features/calendar` — month grid, tracking header, item drawer, generation panel, queries
 - `src/features/onboarding` — onboarding wizard, gate query, website-extraction invocation
-- `supabase/migrations` — schema + RLS + `post-media` storage bucket
+- `src/features/settings` — OpenAI key status/save/remove queries (BYOK)
+- `supabase/migrations` — schema + RLS + `post-media` storage bucket + Vault-backed `openai_keys`
 - `supabase/functions` — `generate-calendar`, `generate-wireframe`, `generate-image`,
-  `update-context`, `extract-website`
+  `update-context`, `extract-website`, `save-openai-key`

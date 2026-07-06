@@ -1,10 +1,13 @@
 import { useRef, useState } from 'react'
-import { CalendarRange, Check, Globe, Loader2, LogOut, Sparkles } from 'lucide-react'
+import { CalendarRange, Check, Globe, KeyRound, Loader2, LogOut, ShieldCheck, Sparkles } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { cn } from '@/lib/utils'
+import { keyErrorMessage } from '@/lib/aiGate'
 import { EMPTY_CONTEXT, type ContextContent } from '@/lib/types'
 import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
 import { FieldGroup, Input, Textarea } from '@/components/ui/field'
+import { useOpenAIKeyStatus, useSaveOpenAIKey } from '@/features/settings/queries'
 import { useExtractWebsite, useSaveOnboardingContext, type ExtractResponse } from './queries'
 
 // Same field list/order as ContextPage, plus wizard-specific required flags.
@@ -46,7 +49,7 @@ function normalizeUrl(raw: string): string | null {
   }
 }
 
-type Step = 1 | 2 | 3
+type Step = 1 | 2 | 3 | 4
 
 export function OnboardingWizard({ email, onDone }: { email: string; onDone: () => void }) {
   const [step, setStep] = useState<Step>(1)
@@ -57,35 +60,46 @@ export function OnboardingWizard({ email, onDone }: { email: string; onDone: () 
   const [pagesCrawled, setPagesCrawled] = useState<{ url: string; title: string }[] | null>(null)
   const [hasDraft, setHasDraft] = useState(false)
   const [dirtySinceDraft, setDirtySinceDraft] = useState(false)
+  const [apiKeyInput, setApiKeyInput] = useState('')
   // Bumped on cancel/skip so a late-resolving extraction is discarded
   // (supabase-js invoke has no abort signal — the request just completes unused).
   const runId = useRef(0)
 
   const extract = useExtractWebsite()
   const save = useSaveOnboardingContext()
+  const openaiKeyStatus = useOpenAIKeyStatus()
+  const saveKey = useSaveOpenAIKey()
 
   const websiteUrl = (form.website_url ?? '').trim()
   const analyzing = extract.isPending
+  const hasOpenAIKey = openaiKeyStatus.data?.hasKey === true
   const missing = REVIEW_FIELDS.filter((f) => f.required && !(form[f.key] ?? '').trim())
 
   function setField(key: keyof ContextContent, value: string) {
     setForm((f) => ({ ...f, [key]: value }))
-    if (step === 3 && hasDraft) setDirtySinceDraft(true)
+    if (step === 4 && hasDraft) setDirtySinceDraft(true)
   }
 
   function continueFromBasics() {
     setUrlError(null)
-    if (!websiteUrl) {
-      setStep(3) // manual path — extraction step is skipped entirely
-      return
+    if (websiteUrl) {
+      const normalized = normalizeUrl(websiteUrl)
+      if (!normalized) {
+        setUrlError('That doesn’t look like a valid website address — try something like example.com.')
+        return
+      }
+      setForm((f) => ({ ...f, website_url: normalized }))
     }
-    const normalized = normalizeUrl(websiteUrl)
-    if (!normalized) {
-      setUrlError('That doesn’t look like a valid website address — try something like example.com.')
-      return
-    }
-    setForm((f) => ({ ...f, website_url: normalized }))
-    setStep(2)
+    setStep(2) // OpenAI key step — mandatory for both the extraction and manual paths
+  }
+
+  function submitKey(e: React.FormEvent) {
+    e.preventDefault()
+    saveKey.mutate(apiKeyInput, { onSuccess: () => setApiKeyInput('') })
+  }
+
+  function continueFromKeyStep() {
+    setStep(websiteUrl ? 3 : 4) // manual path — extraction step is skipped entirely
   }
 
   function applyDraft(data: ExtractResponse) {
@@ -112,7 +126,7 @@ export function OnboardingWizard({ email, onDone }: { email: string; onDone: () 
       onSuccess: (data) => {
         if (id !== runId.current) return // cancelled/skipped — discard late result
         applyDraft(data)
-        setStep(3)
+        setStep(4)
       },
       onError: (err) => {
         if (id !== runId.current) return
@@ -125,18 +139,24 @@ export function OnboardingWizard({ email, onDone }: { email: string; onDone: () 
     runId.current++
     extract.reset()
     setExtractError(null)
-    setStep(3)
+    setStep(4)
   }
 
-  function backToBasics() {
+  function backFromAnalyze() {
     runId.current++
     extract.reset()
     setExtractError(null)
-    setStep(1)
+    setStep(2) // the key step, not all the way back to Basics
   }
 
   function finish() {
     setSaveError(null)
+    if (!hasOpenAIKey) {
+      // Belt-and-braces: the Continue-button gate on step 2 already prevents
+      // reaching Review without a validated key.
+      setStep(2)
+      return
+    }
     let url: string | null = null
     if (websiteUrl) {
       url = normalizeUrl(websiteUrl)
@@ -223,6 +243,68 @@ export function OnboardingWizard({ email, onDone }: { email: string; onDone: () 
 
           {step === 2 && (
             <div className="space-y-4">
+              <div className="rounded-xl bg-zinc-50 p-3 text-xs leading-relaxed text-zinc-600">
+                GTM Hero uses your own OpenAI account for every AI generation — usage is billed
+                directly to you. See{' '}
+                <a
+                  href="https://platform.openai.com/usage"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-medium text-brand-700 underline hover:no-underline"
+                >
+                  your usage dashboard
+                </a>
+                .
+              </div>
+
+              {openaiKeyStatus.isLoading ? (
+                <p className="text-sm text-zinc-400">Loading…</p>
+              ) : hasOpenAIKey ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge className="border-emerald-200 bg-emerald-50 text-emerald-700">
+                    <ShieldCheck className="mr-1 size-3" />
+                    Key saved, ending in ****{openaiKeyStatus.data?.lastFour}
+                  </Badge>
+                </div>
+              ) : (
+                <form onSubmit={submitKey} className="space-y-3">
+                  <FieldGroup
+                    label="OpenAI API key"
+                    hint="Starts with sk-… Needed to generate calendars, wireframes, and graphics."
+                  >
+                    <Input
+                      required
+                      autoFocus
+                      type="password"
+                      autoComplete="off"
+                      value={apiKeyInput}
+                      onChange={(e) => setApiKeyInput(e.target.value)}
+                      placeholder="sk-..."
+                    />
+                  </FieldGroup>
+                  {saveKey.isError && (
+                    <p className="text-sm text-red-600">{keyErrorMessage(saveKey.error)}</p>
+                  )}
+                  <Button type="submit" loading={saveKey.isPending}>
+                    <KeyRound className="size-4" />
+                    Save &amp; validate
+                  </Button>
+                </form>
+              )}
+
+              <div className="flex justify-between pt-2">
+                <Button type="button" variant="ghost" onClick={() => setStep(1)}>
+                  Back
+                </Button>
+                <Button type="button" onClick={continueFromKeyStep} disabled={!hasOpenAIKey}>
+                  Continue
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {step === 3 && (
+            <div className="space-y-4">
               <div className="flex items-center gap-2 text-sm text-zinc-700">
                 <Globe className="size-4 shrink-0 text-brand-600" />
                 <span className="truncate font-medium">{websiteUrl}</span>
@@ -259,7 +341,7 @@ export function OnboardingWizard({ email, onDone }: { email: string; onDone: () 
               )}
 
               <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-                <Button type="button" variant="ghost" onClick={backToBasics} disabled={analyzing}>
+                <Button type="button" variant="ghost" onClick={backFromAnalyze} disabled={analyzing}>
                   Back
                 </Button>
                 <div className="flex flex-wrap items-center gap-3">
@@ -281,7 +363,7 @@ export function OnboardingWizard({ email, onDone }: { email: string; onDone: () 
             </div>
           )}
 
-          {step === 3 && (
+          {step === 4 && (
             <div className="space-y-4">
               {hasDraft && pagesCrawled && (
                 <div className="rounded-xl bg-emerald-50 p-3 text-xs leading-relaxed text-emerald-800">
@@ -316,7 +398,7 @@ export function OnboardingWizard({ email, onDone }: { email: string; onDone: () 
                   <Button
                     type="button"
                     variant="ghost"
-                    onClick={() => setStep(websiteUrl ? 2 : 1)}
+                    onClick={() => setStep(websiteUrl ? 3 : 2)}
                     disabled={save.isPending}
                   >
                     Back
@@ -325,7 +407,7 @@ export function OnboardingWizard({ email, onDone }: { email: string; onDone: () 
                     <Button
                       type="button"
                       variant="ghost"
-                      onClick={() => setStep(2)}
+                      onClick={() => setStep(3)}
                       disabled={save.isPending}
                     >
                       <Sparkles className="size-4" />
@@ -352,7 +434,7 @@ export function OnboardingWizard({ email, onDone }: { email: string; onDone: () 
 }
 
 function StepIndicator({ step }: { step: Step }) {
-  const steps = ['Basics', 'Analyze', 'Review & approve']
+  const steps = ['Basics', 'OpenAI key', 'Analyze', 'Review & approve']
   return (
     <ol className="mb-5 flex items-center justify-center">
       {steps.map((label, i) => {

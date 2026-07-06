@@ -5,6 +5,8 @@ import { corsHeaders, errorResponse, jsonResponse } from '../_shared/cors.ts'
 import { adminClient, requireUser } from '../_shared/supabase.ts'
 import { chatJSON } from '../_shared/openai.ts'
 import { contextToPrompt, getCurrentContext, getEditsDigest } from '../_shared/context.ts'
+import { resolveOpenAIKey } from '../_shared/keys.ts'
+import { aiErrorResponse } from '../_shared/errors.ts'
 
 interface PlannedItem {
   date: string
@@ -35,6 +37,8 @@ Deno.serve(async (req) => {
       .single()
     if (calError || !calendar) return errorResponse('Calendar not found', 404)
 
+    const apiKey = await resolveOpenAIKey(admin, user.id)
+
     await admin.from('calendars').update({ status: 'generating' }).eq('id', calendar.id)
 
     const context = await getCurrentContext(admin, user.id)
@@ -46,6 +50,7 @@ Deno.serve(async (req) => {
     const approxCount = Math.round((calendar.frequency * daysInMonth) / 7)
 
     const plan = await chatJSON<{ items: PlannedItem[] }>(
+      apiKey,
       `You are a social media strategist creating a one-month content calendar.
 Return JSON: {"items": [{"date": "YYYY-MM-DD", "time": "HH:MM", "title": "...", "caption": "...", "hashtags": ["..."], "content_type": "single_graphic" | "carousel" | "video", "theme": "..."}]}.
 Rules:
@@ -95,7 +100,6 @@ ${editsDigest ? '\n' + editsDigest : ''}`,
     if (calendarId) {
       await admin.from('calendars').update({ status: 'failed' }).eq('id', calendarId)
     }
-    const message = err instanceof Error ? err.message : String(err)
-    return errorResponse(message, message === 'Unauthorized' ? 401 : 500)
+    return aiErrorResponse(err)
   }
 })

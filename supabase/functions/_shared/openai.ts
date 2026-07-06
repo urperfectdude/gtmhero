@@ -1,19 +1,15 @@
 // Thin OpenAI REST helpers. Model IDs are overridable via env so they can be
-// bumped without a code change.
+// bumped without a code change. The API key itself is per-user (BYOK) and is
+// always passed in by the caller (resolved via `_shared/keys.ts`) — never
+// read from a project-wide secret here.
 export const CHAT_MODEL = Deno.env.get('OPENAI_CHAT_MODEL') ?? 'gpt-5'
 export const IMAGE_MODEL = Deno.env.get('OPENAI_IMAGE_MODEL') ?? 'gpt-image-1'
 
-const API_KEY = () => {
-  const key = Deno.env.get('OPENAI_API_KEY')
-  if (!key) throw new Error('OPENAI_API_KEY is not set (supabase secrets set OPENAI_API_KEY=...)')
-  return key
-}
-
-export async function chatJSON<T>(system: string, user: string): Promise<T> {
+export async function chatJSON<T>(apiKey: string, system: string, user: string): Promise<T> {
   const res = await fetch('https://api.openai.com/v1/chat/completions', {
     method: 'POST',
     headers: {
-      Authorization: `Bearer ${API_KEY()}`,
+      Authorization: `Bearer ${apiKey}`,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
@@ -36,13 +32,14 @@ export async function chatJSON<T>(system: string, user: string): Promise<T> {
 
 /** Generates one image, returns raw PNG bytes. */
 export async function generateImage(
+  apiKey: string,
   prompt: string,
   size: '1024x1024' | '1024x1536' | '1536x1024' = '1024x1024',
 ): Promise<Uint8Array> {
   const res = await fetch('https://api.openai.com/v1/images/generations', {
     method: 'POST',
     headers: {
-      Authorization: `Bearer ${API_KEY()}`,
+      Authorization: `Bearer ${apiKey}`,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({

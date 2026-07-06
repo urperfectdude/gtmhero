@@ -8,6 +8,8 @@ import { EMPTY_CONTEXT, type ContextContent, type ContextVersion } from '@/lib/t
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { FieldGroup, Input, Textarea } from '@/components/ui/field'
+import { OpenAIKeyGateBanner } from '@/components/ui/openai-key-gate-banner'
+import { isNoOpenAIKeyError } from '@/lib/aiGate'
 
 const FIELDS: { key: keyof ContextContent; label: string; hint: string; multiline: boolean }[] = [
   { key: 'company_name', label: 'Company name', hint: 'Your brand or company name', multiline: false },
@@ -59,7 +61,9 @@ export function ContextPage() {
       queryClient.invalidateQueries({ queryKey: ['context-versions'] })
       queryClient.invalidateQueries({ queryKey: ['context-current'] })
     },
-    onError: (err) => setFeedback(err.message),
+    onError: (err) => {
+      if (!isNoOpenAIKeyError(err)) setFeedback(err.message)
+    },
   })
 
   function restore(version: ContextVersion) {
@@ -103,7 +107,11 @@ export function ContextPage() {
             />
           </FieldGroup>
 
-          {feedback && <p className="text-sm text-brand-700">{feedback}</p>}
+          {save.isError && isNoOpenAIKeyError(save.error) ? (
+            <OpenAIKeyGateBanner />
+          ) : (
+            feedback && <p className="text-sm text-brand-700">{feedback}</p>
+          )}
 
           <div className="flex flex-wrap gap-3 pt-2">
             <Button

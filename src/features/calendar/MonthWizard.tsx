@@ -4,6 +4,8 @@ import { format } from 'date-fns'
 import { Dialog } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { FieldGroup, Input, Select, Textarea } from '@/components/ui/field'
+import { OpenAIKeyGateBanner } from '@/components/ui/openai-key-gate-banner'
+import { isNoOpenAIKeyError } from '@/lib/aiGate'
 import { useGenerateCalendar } from './queries'
 
 export function MonthWizard({
@@ -79,7 +81,12 @@ export function MonthWizard({
           />
         </FieldGroup>
 
-        {generate.isError && <p className="text-sm text-red-600">{generate.error.message}</p>}
+        {generate.isError &&
+          (isNoOpenAIKeyError(generate.error) ? (
+            <OpenAIKeyGateBanner />
+          ) : (
+            <p className="text-sm text-red-600">{generate.error.message}</p>
+          ))}
         {isRegenerate && (
           <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">
             Regenerating replaces all existing items for this month, including their generated media

@@ -5,6 +5,8 @@ import { corsHeaders, errorResponse, jsonResponse } from '../_shared/cors.ts'
 import { adminClient, requireUser } from '../_shared/supabase.ts'
 import { generateImage } from '../_shared/openai.ts'
 import { type ContextContent, getCurrentContext } from '../_shared/context.ts'
+import { resolveOpenAIKey } from '../_shared/keys.ts'
+import { aiErrorResponse } from '../_shared/errors.ts'
 
 function imagePrompt(
   wireframe: string,
@@ -65,6 +67,8 @@ Deno.serve(async (req) => {
       return errorResponse('No approved wireframe found — generate a wireframe first.', 422)
     }
 
+    const apiKey = await resolveOpenAIKey(admin, user.id)
+
     await admin.from('calendar_items').update({ status: 'generating' }).eq('id', item.id)
 
     const context = await getCurrentContext(admin, user.id)
@@ -89,6 +93,7 @@ Deno.serve(async (req) => {
             ? `CAROUSEL SLIDE ${wf.slide_index + 1}${totalSlides ? ` of ${totalSlides}` : ''} — keep visual style consistent across slides.`
             : 'SINGLE POST GRAPHIC.'
         const png = await generateImage(
+          apiKey,
           imagePrompt(wf.wireframe_text ?? '', context.content, item, slideInfo, body.feedback),
         )
         const path = `${user.id}/${item.id}/attempt-${attemptNo}-slide-${wf.slide_index}.png`
@@ -137,7 +142,6 @@ Deno.serve(async (req) => {
         .eq('id', itemId)
         .eq('status', 'generating')
     }
-    const message = err instanceof Error ? err.message : String(err)
-    return errorResponse(message, message === 'Unauthorized' ? 401 : 500)
+    return aiErrorResponse(err)
   }
 })

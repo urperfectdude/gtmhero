@@ -1,5 +1,5 @@
 import { NavLink, Navigate, Outlet } from 'react-router-dom'
-import { Building2, CalendarRange, LogOut } from 'lucide-react'
+import { Building2, CalendarRange, LogOut, Settings } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/auth/AuthProvider'
 import { useCurrentContextVersionId } from '@/features/onboarding/queries'
@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils'
 const navItems = [
   { to: '/', label: 'Calendar', icon: CalendarRange },
   { to: '/context', label: 'Business Context', icon: Building2 },
+  { to: '/settings', label: 'Settings', icon: Settings },
 ]
 
 export function AppLayout() {

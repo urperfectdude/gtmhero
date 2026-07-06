@@ -11,11 +11,31 @@ import {
   getCurrentContext,
   getEditsDigest,
 } from '../_shared/context.ts'
+import { resolveOpenAIKey } from '../_shared/keys.ts'
+import { aiErrorResponse } from '../_shared/errors.ts'
 
 interface UpdateBody {
   content?: ContextContent
   note?: string
   distill?: boolean
+}
+
+/** Stable, key-order-independent JSON serialization: object keys are sorted
+ * recursively before stringifying. Postgres jsonb does not preserve the
+ * frontend's key insertion order, so a plain JSON.stringify(a) === b
+ * comparison would almost never match even for semantically identical
+ * content — this is what "unchanged content" equality must use instead. */
+function stableStringify(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map(stableStringify).join(',')}]`
+  }
+  if (value !== null && typeof value === 'object') {
+    const keys = Object.keys(value as Record<string, unknown>).sort()
+    return `{${keys
+      .map((key) => `${JSON.stringify(key)}:${stableStringify((value as Record<string, unknown>)[key])}`)
+      .join(',')}}`
+  }
+  return JSON.stringify(value)
 }
 
 Deno.serve(async (req) => {
@@ -35,7 +55,9 @@ Deno.serve(async (req) => {
       source = 'ai_learning'
       const digest = await getEditsDigest(admin, user.id)
       if (!digest) return errorResponse('No user edits to learn from yet.', 422)
+      const apiKey = await resolveOpenAIKey(admin, user.id)
       const result = await chatJSON<{ content: ContextContent; change_summary: string }>(
+        apiKey,
         `You maintain the business context used to generate a brand's social media content. Fold the user's observed editing preferences into the context, mainly by refining "tone" and "dos_and_donts". Keep every other field intact unless an edit clearly contradicts it. Return JSON: {"content": {business_description, audience, tone, brand_colors, offerings, dos_and_donts, company_name, website_url, industry, competitors, social_links, usp, key_messaging, content_pillars}, "change_summary": "<one short sentence on what you learned and changed>"}. Echo fields you are not changing verbatim; use "" for fields absent from the current context.`,
         `Current context:\n${contextToPrompt(current.content)}\n\n${digest}`,
       )
@@ -47,10 +69,12 @@ Deno.serve(async (req) => {
       newContent = body.content
       if (!current.content) {
         changeSummary = body.note || 'Initial business context.'
-      } else if (JSON.stringify(current.content) === JSON.stringify(newContent)) {
+      } else if (stableStringify(current.content) === stableStringify(newContent)) {
         return jsonResponse({ unchanged: true, version_id: current.versionId })
       } else {
+        const apiKey = await resolveOpenAIKey(admin, user.id)
         const result = await chatJSON<{ change_summary: string }>(
+          apiKey,
           'Compare two versions of a business context and summarize what changed and (if inferable) why, in one short sentence. Return JSON: {"change_summary": "..."}.',
           `PREVIOUS:\n${contextToPrompt(current.content)}\n\nNEW:\n${contextToPrompt(newContent)}\n\nUser note (may be empty): ${body.note ?? ''}`,
         )
@@ -87,7 +111,6 @@ Deno.serve(async (req) => {
 
     return jsonResponse({ version })
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err)
-    return errorResponse(message, message === 'Unauthorized' ? 401 : 500)
+    return aiErrorResponse(err)
   }
 })

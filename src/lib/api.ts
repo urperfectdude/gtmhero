@@ -1,5 +1,17 @@
 import { supabase } from './supabase'
 
+/** Thrown by invokeFunction for any { error } payload; carries the server's
+ * optional machine-readable `code` (e.g. 'no_openai_key') alongside the
+ * human message, so call sites can branch without string-matching. */
+export class ApiError extends Error {
+  code?: string
+  constructor(message: string, code?: string) {
+    super(message)
+    this.name = 'ApiError'
+    this.code = code
+  }
+}
+
 /** Invokes a Supabase Edge Function and unwraps { error } payloads into throws. */
 export async function invokeFunction<T>(name: string, body: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.functions.invoke(name, { body })
@@ -9,15 +21,15 @@ export async function invokeFunction<T>(name: string, body: Record<string, unkno
     if (context) {
       try {
         const payload = await context.json()
-        if (payload?.error) throw new Error(payload.error)
+        if (payload?.error) throw new ApiError(payload.error, payload.code)
       } catch (e) {
         if (e instanceof Error && e.message !== 'Unexpected end of JSON input') throw e
       }
     }
-    throw new Error(error.message ?? `Function ${name} failed`)
+    throw new ApiError(error.message ?? `Function ${name} failed`)
   }
   if (data && typeof data === 'object' && 'error' in data && data.error) {
-    throw new Error(String(data.error))
+    throw new ApiError(String(data.error), (data as { code?: string }).code)
   }
   return data as T
 }

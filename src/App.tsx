@@ -6,6 +6,7 @@ import { LoginPage } from '@/pages/LoginPage'
 import { CalendarPage } from '@/pages/CalendarPage'
 import { ContextPage } from '@/pages/ContextPage'
 import { OnboardingPage } from '@/pages/OnboardingPage'
+import { SettingsPage } from '@/pages/SettingsPage'
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
@@ -23,6 +24,7 @@ export default function App() {
             <Route element={<AppLayout />}>
               <Route path="/" element={<CalendarPage />} />
               <Route path="/context" element={<ContextPage />} />
+              <Route path="/settings" element={<SettingsPage />} />
             </Route>
           </Routes>
         </HashRouter>

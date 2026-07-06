@@ -7,6 +7,8 @@ import { adminClient, requireUser } from '../_shared/supabase.ts'
 import { chatJSON } from '../_shared/openai.ts'
 import type { ContextContent } from '../_shared/context.ts'
 import { CrawlError, crawlSite } from './crawl.ts'
+import { resolveOpenAIKey } from '../_shared/keys.ts'
+import { aiErrorResponse } from '../_shared/errors.ts'
 
 const MAX_PROMPT_CHARS = 30_000
 
@@ -32,7 +34,8 @@ Deno.serve(async (req) => {
   const admin = adminClient()
 
   try {
-    await requireUser(req, admin)
+    const user = await requireUser(req, admin)
+    const apiKey = await resolveOpenAIKey(admin, user.id)
     const body = (await req.json().catch(() => ({}))) as ExtractBody
     if (!body.url || typeof body.url !== 'string') return errorResponse('url is required')
 
@@ -45,7 +48,7 @@ Deno.serve(async (req) => {
       prompt += block
     }
 
-    const extracted = await chatJSON<Record<string, unknown>>(SYSTEM, prompt)
+    const extracted = await chatJSON<Record<string, unknown>>(apiKey, SYSTEM, prompt)
     const str = (value: unknown) => (typeof value === 'string' ? value.trim() : '')
 
     const draft: ContextContent = {
@@ -68,7 +71,6 @@ Deno.serve(async (req) => {
     return jsonResponse({ draft, pages: pages.map((p) => ({ url: p.url, title: p.title })) })
   } catch (err) {
     if (err instanceof CrawlError) return errorResponse(err.message, err.status)
-    const message = err instanceof Error ? err.message : String(err)
-    return errorResponse(message, message === 'Unauthorized' ? 401 : 500)
+    return aiErrorResponse(err)
   }
 })

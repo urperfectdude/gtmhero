@@ -105,6 +105,12 @@ export interface ItemGeneration {
   created_at: string
 }
 
+export interface OpenAIKeyStatus {
+  hasKey: boolean
+  lastFour: string | null
+  validatedAt: string | null
+}
+
 export interface ItemEdit {
   id: string
   item_id: string
