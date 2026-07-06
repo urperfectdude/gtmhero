@@ -1,0 +1,388 @@
+import { useRef, useState } from 'react'
+import { CalendarRange, Check, Globe, Loader2, LogOut, Sparkles } from 'lucide-react'
+import { supabase } from '@/lib/supabase'
+import { cn } from '@/lib/utils'
+import { EMPTY_CONTEXT, type ContextContent } from '@/lib/types'
+import { Button } from '@/components/ui/button'
+import { FieldGroup, Input, Textarea } from '@/components/ui/field'
+import { useExtractWebsite, useSaveOnboardingContext, type ExtractResponse } from './queries'
+
+// Same field list/order as ContextPage, plus wizard-specific required flags.
+const REVIEW_FIELDS: {
+  key: keyof ContextContent
+  label: string
+  hint?: string
+  multiline: boolean
+  required: boolean
+}[] = [
+  { key: 'company_name', label: 'Company name', multiline: false, required: true },
+  { key: 'website_url', label: 'Website URL', multiline: false, required: false },
+  { key: 'industry', label: 'Industry', hint: 'e.g. B2B SaaS, fitness coaching, specialty coffee', multiline: false, required: true },
+  { key: 'business_description', label: 'Business description', hint: 'What do you do, for whom, and what makes you different?', multiline: true, required: true },
+  { key: 'audience', label: 'Target audience', hint: 'Who should these posts reach?', multiline: true, required: true },
+  { key: 'tone', label: 'Tone of voice', hint: 'e.g. friendly expert, bold, playful, no corporate jargon', multiline: false, required: true },
+  { key: 'brand_colors', label: 'Brand colors & visual style', hint: 'e.g. deep violet + white, minimal, rounded shapes', multiline: false, required: false },
+  { key: 'offerings', label: 'Products / offerings', hint: 'What can posts promote?', multiline: true, required: true },
+  { key: 'usp', label: 'Unique selling proposition', hint: 'The one thing that sets you apart', multiline: false, required: false },
+  { key: 'key_messaging', label: 'Key messaging', hint: 'Recurring taglines or phrases, comma-separated', multiline: true, required: false },
+  { key: 'content_pillars', label: 'Content pillars', hint: 'Topics to post about, comma-separated', multiline: false, required: false },
+  { key: 'competitors', label: 'Competitors', hint: 'Who else is your audience comparing you to?', multiline: true, required: false },
+  { key: 'social_links', label: 'Social media links', hint: 'One profile URL per line — used as context only for now', multiline: true, required: false },
+  { key: 'dos_and_donts', label: "Do's and don'ts", hint: 'Anything the AI must always or never do', multiline: true, required: false },
+]
+
+/** Prepends https:// when the scheme is missing, then validates shape. */
+function normalizeUrl(raw: string): string | null {
+  let value = raw.trim()
+  if (!value) return null
+  if (!/^https?:\/\//i.test(value)) value = `https://${value}`
+  try {
+    const url = new URL(value)
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
+    if (!url.hostname.includes('.')) return null
+    return url.href
+  } catch {
+    return null
+  }
+}
+
+type Step = 1 | 2 | 3
+
+export function OnboardingWizard({ email, onDone }: { email: string; onDone: () => void }) {
+  const [step, setStep] = useState<Step>(1)
+  const [form, setForm] = useState<ContextContent>({ ...EMPTY_CONTEXT })
+  const [urlError, setUrlError] = useState<string | null>(null)
+  const [extractError, setExtractError] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const [pagesCrawled, setPagesCrawled] = useState<{ url: string; title: string }[] | null>(null)
+  const [hasDraft, setHasDraft] = useState(false)
+  const [dirtySinceDraft, setDirtySinceDraft] = useState(false)
+  // Bumped on cancel/skip so a late-resolving extraction is discarded
+  // (supabase-js invoke has no abort signal — the request just completes unused).
+  const runId = useRef(0)
+
+  const extract = useExtractWebsite()
+  const save = useSaveOnboardingContext()
+
+  const websiteUrl = (form.website_url ?? '').trim()
+  const analyzing = extract.isPending
+  const missing = REVIEW_FIELDS.filter((f) => f.required && !(form[f.key] ?? '').trim())
+
+  function setField(key: keyof ContextContent, value: string) {
+    setForm((f) => ({ ...f, [key]: value }))
+    if (step === 3 && hasDraft) setDirtySinceDraft(true)
+  }
+
+  function continueFromBasics() {
+    setUrlError(null)
+    if (!websiteUrl) {
+      setStep(3) // manual path — extraction step is skipped entirely
+      return
+    }
+    const normalized = normalizeUrl(websiteUrl)
+    if (!normalized) {
+      setUrlError('That doesn’t look like a valid website address — try something like example.com.')
+      return
+    }
+    setForm((f) => ({ ...f, website_url: normalized }))
+    setStep(2)
+  }
+
+  function applyDraft(data: ExtractResponse) {
+    setPagesCrawled(data.pages)
+    setHasDraft(true)
+    setDirtySinceDraft(false)
+    setForm((f) => ({
+      ...EMPTY_CONTEXT,
+      ...data.draft,
+      // What the user already typed wins over the extraction.
+      company_name: f.company_name?.trim() ? f.company_name : (data.draft.company_name ?? ''),
+      website_url: f.website_url?.trim() ? f.website_url : (data.draft.website_url ?? ''),
+    }))
+  }
+
+  function startAnalyze() {
+    if (hasDraft && dirtySinceDraft) {
+      const ok = window.confirm('Analyzing again will replace the fields you have edited. Continue?')
+      if (!ok) return
+    }
+    setExtractError(null)
+    const id = ++runId.current
+    extract.mutate(websiteUrl, {
+      onSuccess: (data) => {
+        if (id !== runId.current) return // cancelled/skipped — discard late result
+        applyDraft(data)
+        setStep(3)
+      },
+      onError: (err) => {
+        if (id !== runId.current) return
+        setExtractError(err.message)
+      },
+    })
+  }
+
+  function skipAnalyze() {
+    runId.current++
+    extract.reset()
+    setExtractError(null)
+    setStep(3)
+  }
+
+  function backToBasics() {
+    runId.current++
+    extract.reset()
+    setExtractError(null)
+    setStep(1)
+  }
+
+  function finish() {
+    setSaveError(null)
+    let url: string | null = null
+    if (websiteUrl) {
+      url = normalizeUrl(websiteUrl)
+      if (!url) {
+        setSaveError('The website URL doesn’t look valid — fix it or clear the field.')
+        return
+      }
+    }
+    const note = url
+      ? `Initial context created during onboarding from ${new URL(url).hostname}.`
+      : 'Initial context created during onboarding (entered manually).'
+    save.mutate(
+      { content: { ...form, website_url: url ?? '' }, note },
+      { onSuccess: onDone, onError: (err) => setSaveError(err.message) },
+    )
+  }
+
+  return (
+    <div className="min-h-screen">
+      <header className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4">
+        <div className="flex items-center gap-2 font-bold tracking-tight">
+          <span className="flex size-7 items-center justify-center rounded-lg bg-brand-600 text-white">
+            <CalendarRange className="size-4" />
+          </span>
+          gtmhero
+        </div>
+        <div className="flex items-center gap-3">
+          <span className="hidden text-xs text-zinc-400 sm:block">{email}</span>
+          <button
+            onClick={() => supabase.auth.signOut()}
+            className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900"
+          >
+            <LogOut className="size-4" />
+            Sign out
+          </button>
+        </div>
+      </header>
+
+      <main className="mx-auto w-full max-w-2xl px-4 pb-16 pt-8">
+        <div className="mb-6 text-center">
+          <h1 className="text-2xl font-bold tracking-tight">Let’s set up your brand</h1>
+          <p className="mt-1 text-sm text-zinc-500">
+            GTM Hero learns about your company once, then uses it for every calendar and graphic it
+            creates.
+          </p>
+        </div>
+
+        <StepIndicator step={step} />
+
+        <div className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
+          {step === 1 && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                continueFromBasics()
+              }}
+              className="space-y-4"
+            >
+              <FieldGroup label="Company name">
+                <Input
+                  required
+                  autoFocus
+                  value={form.company_name ?? ''}
+                  onChange={(e) => setField('company_name', e.target.value)}
+                  placeholder="e.g. Acme Analytics"
+                />
+              </FieldGroup>
+              <FieldGroup
+                label="Website URL (optional)"
+                hint="If you have a website, AI can read it and pre-fill your business profile."
+              >
+                <Input
+                  value={form.website_url ?? ''}
+                  onChange={(e) => setField('website_url', e.target.value)}
+                  placeholder="example.com"
+                />
+              </FieldGroup>
+              {urlError && <p className="text-sm text-red-600">{urlError}</p>}
+              <div className="flex justify-end pt-2">
+                <Button type="submit">Continue</Button>
+              </div>
+            </form>
+          )}
+
+          {step === 2 && (
+            <div className="space-y-4">
+              <div className="flex items-center gap-2 text-sm text-zinc-700">
+                <Globe className="size-4 shrink-0 text-brand-600" />
+                <span className="truncate font-medium">{websiteUrl}</span>
+              </div>
+
+              {analyzing ? (
+                <div className="rounded-xl bg-brand-50 p-4 text-sm text-brand-800">
+                  <p className="flex items-center gap-2 font-medium">
+                    <Loader2 className="size-4 animate-spin" />
+                    Reading your website…
+                  </p>
+                  <p className="mt-1.5 text-xs text-brand-700">
+                    We crawl your homepage plus up to 5 key pages and draft your profile. This can
+                    take up to ~30 seconds.
+                  </p>
+                </div>
+              ) : (
+                <p className="text-sm text-zinc-500">
+                  Let AI read your website (homepage plus a few key pages like about, products, and
+                  pricing) and draft your business profile. You review and edit everything before
+                  anything is saved.
+                </p>
+              )}
+
+              {extractError && !analyzing && (
+                <div className="rounded-xl bg-amber-50 p-4 text-sm text-amber-800">
+                  <p className="font-medium">We couldn’t analyze that website.</p>
+                  <p className="mt-1 text-xs">{extractError}</p>
+                  <p className="mt-1 text-xs">
+                    You can go back to fix the address and try again, or fill in your profile
+                    manually — nothing you typed is lost.
+                  </p>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                <Button type="button" variant="ghost" onClick={backToBasics} disabled={analyzing}>
+                  Back
+                </Button>
+                <div className="flex flex-wrap items-center gap-3">
+                  {analyzing ? (
+                    <Button type="button" variant="secondary" onClick={skipAnalyze}>
+                      Cancel
+                    </Button>
+                  ) : (
+                    <Button type="button" variant="secondary" onClick={skipAnalyze}>
+                      Skip — fill in manually
+                    </Button>
+                  )}
+                  <Button type="button" onClick={startAnalyze} loading={analyzing}>
+                    <Sparkles className="size-4" />
+                    {analyzing ? 'Analyzing…' : extractError ? 'Try again' : 'Analyze my website'}
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {step === 3 && (
+            <div className="space-y-4">
+              {hasDraft && pagesCrawled && (
+                <div className="rounded-xl bg-emerald-50 p-3 text-xs leading-relaxed text-emerald-800">
+                  AI drafted this profile from {pagesCrawled.length} page
+                  {pagesCrawled.length === 1 ? '' : 's'} on your website. Review and edit anything —
+                  nothing is saved until you finish.
+                </div>
+              )}
+
+              {REVIEW_FIELDS.map(({ key, label, hint, multiline, required }) => (
+                <FieldGroup key={key} label={required ? label : `${label} (optional)`} hint={hint}>
+                  {multiline ? (
+                    <Textarea
+                      value={form[key] ?? ''}
+                      onChange={(e) => setField(key, e.target.value)}
+                    />
+                  ) : (
+                    <Input value={form[key] ?? ''} onChange={(e) => setField(key, e.target.value)} />
+                  )}
+                </FieldGroup>
+              ))}
+
+              {saveError && <p className="text-sm text-red-600">{saveError}</p>}
+              {missing.length > 0 && (
+                <p className="text-xs text-zinc-400">
+                  Required before saving: {missing.map((f) => f.label).join(', ')}.
+                </p>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => setStep(websiteUrl ? 2 : 1)}
+                    disabled={save.isPending}
+                  >
+                    Back
+                  </Button>
+                  {websiteUrl && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={() => setStep(2)}
+                      disabled={save.isPending}
+                    >
+                      <Sparkles className="size-4" />
+                      Re-analyze website
+                    </Button>
+                  )}
+                </div>
+                <Button
+                  type="button"
+                  onClick={finish}
+                  loading={save.isPending}
+                  disabled={missing.length > 0}
+                >
+                  <Check className="size-4" />
+                  Save & finish
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+      </main>
+    </div>
+  )
+}
+
+function StepIndicator({ step }: { step: Step }) {
+  const steps = ['Basics', 'Analyze', 'Review & approve']
+  return (
+    <ol className="mb-5 flex items-center justify-center">
+      {steps.map((label, i) => {
+        const n = (i + 1) as Step
+        return (
+          <li key={label} className="flex items-center">
+            {i > 0 && <span className="mx-2 h-px w-8 bg-zinc-200" />}
+            <span
+              className={cn(
+                'flex size-6 items-center justify-center rounded-full text-xs font-semibold',
+                n < step
+                  ? 'bg-brand-600 text-white'
+                  : n === step
+                    ? 'border border-brand-200 bg-brand-50 text-brand-700'
+                    : 'bg-zinc-100 text-zinc-400',
+              )}
+            >
+              {n < step ? <Check className="size-3.5" /> : n}
+            </span>
+            <span
+              className={cn(
+                'ml-1.5 text-xs font-medium',
+                n === step ? 'text-zinc-900' : 'text-zinc-400',
+              )}
+            >
+              {label}
+            </span>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}

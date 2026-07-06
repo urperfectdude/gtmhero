@@ -4,10 +4,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-gtmhero — AI content calendar. User sets a monthly goal/frequency/themes; OpenAI generates the
-month's posts; each post goes through an **ASCII wireframe approval stage** before `gpt-image-1`
-renders downloadable graphics. v1 is download-only (social publishing icons are disabled with
-"coming soon" tooltips; video format is "coming soon").
+gtmhero — AI content calendar. New users are hard-gated into a mandatory onboarding wizard
+(no exit) until they approve a business context v1 — optionally AI-drafted from their website via
+a server-side crawl, or filled in manually. User sets a monthly goal/frequency/themes; OpenAI
+generates the month's posts; each post goes through an **ASCII wireframe approval stage** before
+`gpt-image-1` renders downloadable graphics. v1 is download-only (social publishing icons are
+disabled with "coming soon" tooltips; video format is "coming soon").
 
 Fixed stack decisions (do not substitute): **OpenAI** for all AI calls, **Supabase** for
 DB/Auth/Storage/Edge Functions, **GitHub** Pages + Actions for hosting/CI.
@@ -50,10 +52,24 @@ Two feedback loops feed AI quality:
   `useUpdateItem`, src/features/calendar/queries.ts). Digested into generation prompts
   (`getEditsDigest`) and distillable into an `ai_learning` context version via `update-context`.
 
-Key frontend locations: pages in `src/pages/`, calendar feature (grid, wizard, drawer,
-generation panel, TanStack Query hooks) in `src/features/calendar/`, UI primitives in
-`src/components/ui/` (hand-rolled, no shadcn CLI), domain types mirroring the schema in
-`src/lib/types.ts`. Edge function invocation goes through `invokeFunction` in `src/lib/api.ts`.
+Onboarding gate: `AppLayout` calls `useCurrentContextVersionId()`
+(`src/features/onboarding/queries.ts`) and redirects to `/onboarding` (outside `AppLayout`, its own
+route) whenever a signed-in user has no `business_contexts.current_version_id`; `OnboardingPage`
+does the reverse redirect once a version exists. Both treat the query's loading/error states
+explicitly (loading spinner, retry screen) rather than falling through to the wrong page or
+gate — never let this check fail open. The wizard (`OnboardingWizard.tsx`) holds its draft in
+local React state only (nothing persisted pre-approval) and can optionally call the
+`extract-website` Edge Function to crawl the user's site (SSRF-guarded, static HTML only,
+homepage + up to 5 same-domain pages) and draft a `ContextContent` via `chatJSON`; approval saves
+through the existing `update-context` function with `source: 'user_edit'` — no dedicated
+onboarding source or table.
+
+Key frontend locations: pages in `src/pages/` (including `OnboardingPage.tsx`), calendar feature
+(grid, wizard, drawer, generation panel, TanStack Query hooks) in `src/features/calendar/`,
+onboarding feature (wizard, gate query, `extract-website` invocation) in `src/features/onboarding/`,
+UI primitives in `src/components/ui/` (hand-rolled, no shadcn CLI), domain types mirroring the
+schema in `src/lib/types.ts`. Edge function invocation goes through `invokeFunction` in
+`src/lib/api.ts`.
 
 ## Conventions and gotchas
 
@@ -67,6 +83,14 @@ generation panel, TanStack Query hooks) in `src/features/calendar/`, UI primitiv
   pattern (cors preflight, `requireUser`, ownership check, jsonResponse/errorResponse).
 - Schema changes: add a new file to `supabase/migrations/` (never edit the applied one) and keep
   `src/lib/types.ts` in sync. Every table needs an RLS policy scoped to the owning user.
+- `ContextContent` (`src/lib/types.ts` and `supabase/functions/_shared/context.ts`, kept literally
+  identical) has grown optional fields beyond the original six (company name, website URL,
+  industry, USP, key messaging, content pillars, competitors, social links) to support onboarding
+  extraction — new fields must stay optional so pre-existing versions remain valid, and
+  `contextToPrompt` must only append them when non-empty so old-shape prompts don't change.
+- `extract-website` is the only function that makes outbound (non-OpenAI) HTTP fetches; it's
+  user-URL-driven, so it must stay SSRF-guarded (protocol/hostname/DNS checks on the input URL,
+  every redirect hop, and every discovered link) — don't relax this to add crawl features.
 - `item_edits` must keep being written on user edits — the learning loop depends on it. Don't
   record `status` changes as edits.
 - lucide-react v1 has no brand icons; social icons are inline SVGs in

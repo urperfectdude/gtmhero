@@ -9,6 +9,11 @@ v1 is download-only.
 
 ## How it works
 
+0. **Onboarding** (`/onboarding`) — every new user is routed here until they approve a business
+   context; there's no skip. Enter your company basics and, optionally, your website URL — an
+   Edge Function crawls the homepage plus a few important same-domain pages and drafts your
+   profile (mission, audience, tone, USP, messaging, content pillars) with AI. Review, edit, and
+   approve; without a URL you fill the same form manually. Approval creates business context v1.
 1. **Business context** (`/context`) — describe your business, audience, tone, brand colors.
    Every save is an append-only version with an AI-written summary of what changed and why.
    "Learn from my edits" distills your manual corrections to AI content into the context.
@@ -68,7 +73,9 @@ Edge Functions can run locally against your project with
 
 ## Repo map
 
-- `src/pages` — Calendar (grid, wizard, drawer) and Business Context pages
+- `src/pages` — Calendar (grid, wizard, drawer), Business Context, and Onboarding pages
 - `src/features/calendar` — month grid, tracking header, item drawer, generation panel, queries
+- `src/features/onboarding` — onboarding wizard, gate query, website-extraction invocation
 - `supabase/migrations` — schema + RLS + `post-media` storage bucket
-- `supabase/functions` — `generate-calendar`, `generate-wireframe`, `generate-image`, `update-context`
+- `supabase/functions` — `generate-calendar`, `generate-wireframe`, `generate-image`,
+  `update-context`, `extract-website`

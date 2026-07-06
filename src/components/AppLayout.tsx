@@ -2,6 +2,7 @@ import { NavLink, Navigate, Outlet } from 'react-router-dom'
 import { Building2, CalendarRange, LogOut } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/auth/AuthProvider'
+import { useCurrentContextVersionId } from '@/features/onboarding/queries'
 import { cn } from '@/lib/utils'
 
 const navItems = [
@@ -11,8 +12,9 @@ const navItems = [
 
 export function AppLayout() {
   const { session, loading } = useAuth()
+  const contextVersion = useCurrentContextVersionId()
 
-  if (loading) {
+  if (loading || (session && contextVersion.isLoading)) {
     return (
       <div className="flex min-h-screen items-center justify-center text-sm text-zinc-400">
         Loading…
@@ -20,6 +22,23 @@ export function AppLayout() {
     )
   }
   if (!session) return <Navigate to="/login" replace />
+  if (contextVersion.isError) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 text-sm text-zinc-400">
+        Couldn't check your business profile status.
+        <button
+          onClick={() => contextVersion.refetch()}
+          className="rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-700"
+        >
+          Retry
+        </button>
+      </div>
+    )
+  }
+  // Onboarding is mandatory: no current context version → wizard, on every route.
+  if (contextVersion.isSuccess && contextVersion.data === null) {
+    return <Navigate to="/onboarding" replace />
+  }
 
   return (
     <div className="min-h-screen">

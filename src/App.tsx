@@ -5,6 +5,7 @@ import { AppLayout } from '@/components/AppLayout'
 import { LoginPage } from '@/pages/LoginPage'
 import { CalendarPage } from '@/pages/CalendarPage'
 import { ContextPage } from '@/pages/ContextPage'
+import { OnboardingPage } from '@/pages/OnboardingPage'
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
@@ -18,6 +19,7 @@ export default function App() {
         <HashRouter>
           <Routes>
             <Route path="/login" element={<LoginPage />} />
+            <Route path="/onboarding" element={<OnboardingPage />} />
             <Route element={<AppLayout />}>
               <Route path="/" element={<CalendarPage />} />
               <Route path="/context" element={<ContextPage />} />

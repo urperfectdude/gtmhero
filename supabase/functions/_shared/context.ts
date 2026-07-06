@@ -7,6 +7,15 @@ export interface ContextContent {
   brand_colors: string
   offerings: string
   dos_and_donts: string
+  // onboarding-website-extraction — optional so pre-existing versions stay valid
+  company_name?: string
+  website_url?: string
+  industry?: string
+  competitors?: string // free text, optional field in the wizard
+  social_links?: string // one profile URL per line — context only, no OAuth (v1 download-only)
+  usp?: string
+  key_messaging?: string // frequently used messaging / taglines
+  content_pillars?: string // comma-separated pillar names
 }
 
 export interface CurrentContext {
@@ -52,14 +61,30 @@ export async function getCurrentContext(
 
 export function contextToPrompt(content: ContextContent | null): string {
   if (!content) return 'No business context provided yet. Keep suggestions generic but professional.'
-  return [
+  const lines = [
     `Business: ${content.business_description}`,
     `Target audience: ${content.audience}`,
     `Tone of voice: ${content.tone}`,
     `Brand colors / visual identity: ${content.brand_colors}`,
     `Products / offerings: ${content.offerings}`,
     `Do's and don'ts: ${content.dos_and_donts}`,
-  ].join('\n')
+  ]
+  // New optional fields are appended only when non-empty so old-shape contexts
+  // produce the exact same prompt text as before.
+  const extras: [string, string | undefined][] = [
+    ['Company name', content.company_name],
+    ['Website', content.website_url],
+    ['Industry', content.industry],
+    ['Unique selling proposition', content.usp],
+    ['Key messaging', content.key_messaging],
+    ['Content pillars', content.content_pillars],
+    ['Competitors', content.competitors],
+    ['Social profiles', content.social_links],
+  ]
+  for (const [label, value] of extras) {
+    if (value && value.trim()) lines.push(`${label}: ${value}`)
+  }
+  return lines.join('\n')
 }
 
 /**

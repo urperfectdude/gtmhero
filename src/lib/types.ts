@@ -20,6 +20,15 @@ export interface ContextContent {
   brand_colors: string
   offerings: string
   dos_and_donts: string
+  // onboarding-website-extraction — optional so pre-existing versions stay valid
+  company_name?: string
+  website_url?: string
+  industry?: string
+  competitors?: string // free text, optional field in the wizard
+  social_links?: string // one profile URL per line — context only, no OAuth (v1 download-only)
+  usp?: string
+  key_messaging?: string // frequently used messaging / taglines
+  content_pillars?: string // comma-separated pillar names
 }
 
 export const EMPTY_CONTEXT: ContextContent = {
@@ -29,6 +38,14 @@ export const EMPTY_CONTEXT: ContextContent = {
   brand_colors: '',
   offerings: '',
   dos_and_donts: '',
+  company_name: '',
+  website_url: '',
+  industry: '',
+  competitors: '',
+  social_links: '',
+  usp: '',
+  key_messaging: '',
+  content_pillars: '',
 }
 
 export interface BusinessContext {

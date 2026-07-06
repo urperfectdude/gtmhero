@@ -3,17 +3,26 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { History, Sparkles } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { invokeFunction } from '@/lib/api'
+import { useCurrentContextVersionId } from '@/features/onboarding/queries'
 import { EMPTY_CONTEXT, type ContextContent, type ContextVersion } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { FieldGroup, Input, Textarea } from '@/components/ui/field'
 
 const FIELDS: { key: keyof ContextContent; label: string; hint: string; multiline: boolean }[] = [
+  { key: 'company_name', label: 'Company name', hint: 'Your brand or company name', multiline: false },
+  { key: 'website_url', label: 'Website URL', hint: 'e.g. https://example.com', multiline: false },
+  { key: 'industry', label: 'Industry', hint: 'e.g. B2B SaaS, fitness coaching, specialty coffee', multiline: false },
   { key: 'business_description', label: 'Business description', hint: 'What do you do, for whom, and what makes you different?', multiline: true },
   { key: 'audience', label: 'Target audience', hint: 'Who should these posts reach?', multiline: true },
   { key: 'tone', label: 'Tone of voice', hint: 'e.g. friendly expert, bold, playful, no corporate jargon', multiline: false },
   { key: 'brand_colors', label: 'Brand colors & visual style', hint: 'e.g. deep violet + white, minimal, rounded shapes', multiline: false },
   { key: 'offerings', label: 'Products / offerings', hint: 'What can posts promote?', multiline: true },
+  { key: 'usp', label: 'Unique selling proposition', hint: 'The one thing that sets you apart', multiline: false },
+  { key: 'key_messaging', label: 'Key messaging', hint: 'Recurring taglines or phrases, comma-separated', multiline: true },
+  { key: 'content_pillars', label: 'Content pillars', hint: 'Topics to post about, comma-separated', multiline: false },
+  { key: 'competitors', label: 'Competitors', hint: 'Who else is your audience comparing you to?', multiline: true },
+  { key: 'social_links', label: 'Social media links', hint: 'One profile URL per line — used as context only for now', multiline: true },
   { key: 'dos_and_donts', label: "Do's and don'ts", hint: 'Anything the AI must always or never do', multiline: true },
 ]
 
@@ -26,15 +35,6 @@ async function fetchVersions(): Promise<ContextVersion[]> {
   return data as ContextVersion[]
 }
 
-async function fetchCurrentVersionId(): Promise<string | null> {
-  const { data, error } = await supabase
-    .from('business_contexts')
-    .select('current_version_id')
-    .maybeSingle()
-  if (error) throw error
-  return data?.current_version_id ?? null
-}
-
 export function ContextPage() {
   const queryClient = useQueryClient()
   const [form, setForm] = useState<ContextContent>(EMPTY_CONTEXT)
@@ -42,7 +42,7 @@ export function ContextPage() {
   const [feedback, setFeedback] = useState<string | null>(null)
 
   const versions = useQuery({ queryKey: ['context-versions'], queryFn: fetchVersions })
-  const currentId = useQuery({ queryKey: ['context-current'], queryFn: fetchCurrentVersionId })
+  const currentId = useCurrentContextVersionId()
 
   const currentVersion = versions.data?.find((v) => v.id === currentId.data) ?? versions.data?.[0]
 
@@ -83,12 +83,12 @@ export function ContextPage() {
             <FieldGroup key={key} label={label} hint={hint}>
               {multiline ? (
                 <Textarea
-                  value={form[key]}
+                  value={form[key] ?? ''}
                   onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
                 />
               ) : (
                 <Input
-                  value={form[key]}
+                  value={form[key] ?? ''}
                   onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
                 />
               )}

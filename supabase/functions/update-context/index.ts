@@ -36,7 +36,7 @@ Deno.serve(async (req) => {
       const digest = await getEditsDigest(admin, user.id)
       if (!digest) return errorResponse('No user edits to learn from yet.', 422)
       const result = await chatJSON<{ content: ContextContent; change_summary: string }>(
-        `You maintain the business context used to generate a brand's social media content. Fold the user's observed editing preferences into the context, mainly by refining "tone" and "dos_and_donts". Keep every other field intact unless an edit clearly contradicts it. Return JSON: {"content": {business_description, audience, tone, brand_colors, offerings, dos_and_donts}, "change_summary": "<one short sentence on what you learned and changed>"}.`,
+        `You maintain the business context used to generate a brand's social media content. Fold the user's observed editing preferences into the context, mainly by refining "tone" and "dos_and_donts". Keep every other field intact unless an edit clearly contradicts it. Return JSON: {"content": {business_description, audience, tone, brand_colors, offerings, dos_and_donts, company_name, website_url, industry, competitors, social_links, usp, key_messaging, content_pillars}, "change_summary": "<one short sentence on what you learned and changed>"}. Echo fields you are not changing verbatim; use "" for fields absent from the current context.`,
         `Current context:\n${contextToPrompt(current.content)}\n\n${digest}`,
       )
       newContent = result.content
