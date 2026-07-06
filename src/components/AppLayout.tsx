@@ -1,0 +1,71 @@
+import { NavLink, Navigate, Outlet } from 'react-router-dom'
+import { Building2, CalendarRange, LogOut } from 'lucide-react'
+import { supabase } from '@/lib/supabase'
+import { useAuth } from '@/auth/AuthProvider'
+import { cn } from '@/lib/utils'
+
+const navItems = [
+  { to: '/', label: 'Calendar', icon: CalendarRange },
+  { to: '/context', label: 'Business Context', icon: Building2 },
+]
+
+export function AppLayout() {
+  const { session, loading } = useAuth()
+
+  if (loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center text-sm text-zinc-400">
+        Loading…
+      </div>
+    )
+  }
+  if (!session) return <Navigate to="/login" replace />
+
+  return (
+    <div className="min-h-screen">
+      <header className="sticky top-0 z-40 border-b border-zinc-200 bg-white/80 backdrop-blur">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4">
+          <div className="flex items-center gap-6">
+            <div className="flex items-center gap-2 font-bold tracking-tight">
+              <span className="flex size-7 items-center justify-center rounded-lg bg-brand-600 text-white">
+                <CalendarRange className="size-4" />
+              </span>
+              gtmhero
+            </div>
+            <nav className="flex items-center gap-1">
+              {navItems.map(({ to, label, icon: Icon }) => (
+                <NavLink
+                  key={to}
+                  to={to}
+                  end={to === '/'}
+                  className={({ isActive }) =>
+                    cn(
+                      'flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors',
+                      isActive ? 'bg-brand-50 text-brand-700' : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900',
+                    )
+                  }
+                >
+                  <Icon className="size-4" />
+                  {label}
+                </NavLink>
+              ))}
+            </nav>
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="hidden text-xs text-zinc-400 sm:block">{session.user.email}</span>
+            <button
+              onClick={() => supabase.auth.signOut()}
+              className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900"
+            >
+              <LogOut className="size-4" />
+              Sign out
+            </button>
+          </div>
+        </div>
+      </header>
+      <main className="mx-auto max-w-6xl px-4 py-6">
+        <Outlet />
+      </main>
+    </div>
+  )
+}

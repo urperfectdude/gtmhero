@@ -1,0 +1,93 @@
+// Saves a new version of the user's business context. Every save is
+// append-only: the previous version stays, and the AI writes a short summary
+// of why/what changed. With { distill: true } it instead folds the user's
+// recent manual edits into the context as an 'ai_learning' version.
+import { corsHeaders, errorResponse, jsonResponse } from '../_shared/cors.ts'
+import { adminClient, requireUser } from '../_shared/supabase.ts'
+import { chatJSON } from '../_shared/openai.ts'
+import {
+  type ContextContent,
+  contextToPrompt,
+  getCurrentContext,
+  getEditsDigest,
+} from '../_shared/context.ts'
+
+interface UpdateBody {
+  content?: ContextContent
+  note?: string
+  distill?: boolean
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
+  const admin = adminClient()
+
+  try {
+    const user = await requireUser(req, admin)
+    const body = (await req.json()) as UpdateBody
+    const current = await getCurrentContext(admin, user.id)
+
+    let newContent: ContextContent
+    let changeSummary: string
+    let source: 'user_edit' | 'ai_learning'
+
+    if (body.distill) {
+      source = 'ai_learning'
+      const digest = await getEditsDigest(admin, user.id)
+      if (!digest) return errorResponse('No user edits to learn from yet.', 422)
+      const result = await chatJSON<{ content: ContextContent; change_summary: string }>(
+        `You maintain the business context used to generate a brand's social media content. Fold the user's observed editing preferences into the context, mainly by refining "tone" and "dos_and_donts". Keep every other field intact unless an edit clearly contradicts it. Return JSON: {"content": {business_description, audience, tone, brand_colors, offerings, dos_and_donts}, "change_summary": "<one short sentence on what you learned and changed>"}.`,
+        `Current context:\n${contextToPrompt(current.content)}\n\n${digest}`,
+      )
+      newContent = result.content
+      changeSummary = result.change_summary
+    } else {
+      if (!body.content) return errorResponse('content is required')
+      source = 'user_edit'
+      newContent = body.content
+      if (!current.content) {
+        changeSummary = body.note || 'Initial business context.'
+      } else if (JSON.stringify(current.content) === JSON.stringify(newContent)) {
+        return jsonResponse({ unchanged: true, version_id: current.versionId })
+      } else {
+        const result = await chatJSON<{ change_summary: string }>(
+          'Compare two versions of a business context and summarize what changed and (if inferable) why, in one short sentence. Return JSON: {"change_summary": "..."}.',
+          `PREVIOUS:\n${contextToPrompt(current.content)}\n\nNEW:\n${contextToPrompt(newContent)}\n\nUser note (may be empty): ${body.note ?? ''}`,
+        )
+        changeSummary = body.note ? `${body.note} — ${result.change_summary}` : result.change_summary
+      }
+    }
+
+    const { data: last } = await admin
+      .from('context_versions')
+      .select('version_no')
+      .eq('context_id', current.contextId)
+      .order('version_no', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+
+    const { data: version, error: insertError } = await admin
+      .from('context_versions')
+      .insert({
+        context_id: current.contextId,
+        version_no: (last?.version_no ?? 0) + 1,
+        content: newContent,
+        change_summary: changeSummary,
+        source,
+      })
+      .select('id, version_no, change_summary, content, source, created_at')
+      .single()
+    if (insertError) throw insertError
+
+    const { error: pointerError } = await admin
+      .from('business_contexts')
+      .update({ current_version_id: version.id })
+      .eq('id', current.contextId)
+    if (pointerError) throw pointerError
+
+    return jsonResponse({ version })
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    return errorResponse(message, message === 'Unauthorized' ? 401 : 500)
+  }
+})

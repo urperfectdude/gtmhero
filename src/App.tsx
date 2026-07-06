@@ -1,0 +1,30 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { HashRouter, Route, Routes } from 'react-router-dom'
+import { AuthProvider } from '@/auth/AuthProvider'
+import { AppLayout } from '@/components/AppLayout'
+import { LoginPage } from '@/pages/LoginPage'
+import { CalendarPage } from '@/pages/CalendarPage'
+import { ContextPage } from '@/pages/ContextPage'
+
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
+})
+
+// HashRouter avoids the GitHub Pages SPA-404 problem entirely.
+export default function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        <HashRouter>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route element={<AppLayout />}>
+              <Route path="/" element={<CalendarPage />} />
+              <Route path="/context" element={<ContextPage />} />
+            </Route>
+          </Routes>
+        </HashRouter>
+      </AuthProvider>
+    </QueryClientProvider>
+  )
+}
