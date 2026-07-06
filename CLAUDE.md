@@ -26,7 +26,7 @@ across all three. Trivial fixes skip the cycle.
 - `npm run build` — typecheck (`tsc -b`) + production build; run this before committing
 - `npm run lint` — oxlint (not eslint)
 - `supabase start` / `supabase stop` — local Supabase stack (Docker via colima: `colima start` first)
-- `supabase functions serve --env-file supabase/.env.local` — run Edge Functions locally (file must define `OPENAI_API_KEY`)
+- `supabase functions serve --no-verify-jwt --env-file supabase/.env.local` — run Edge Functions locally (file must define `OPENAI_API_KEY`; `--no-verify-jwt` needed because the local gateway rejects the CLI's ES256 JWTs — functions do their own auth)
 - `supabase db push` — apply `supabase/migrations/` to the linked project
 - There are no tests yet.
 

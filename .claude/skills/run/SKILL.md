@@ -14,9 +14,11 @@ server show as already running.
 3. **Frontend env**: ensure `.env.local` has the LOCAL values from step 2
    (`VITE_SUPABASE_URL=http://127.0.0.1:54321`, `VITE_SUPABASE_ANON_KEY=<local anon key>`).
    Never write production keys into `.env.local` while testing locally.
-4. **Edge Functions**: `supabase functions serve --env-file supabase/.env.local`
-   (run in background). `supabase/.env.local` must contain `OPENAI_API_KEY=...` — if it doesn't
-   exist, AI features will 500; ask the user for a key rather than inventing one.
+4. **Edge Functions**: `supabase functions serve --no-verify-jwt --env-file supabase/.env.local`
+   (run in background). `--no-verify-jwt` is required locally: the CLI issues ES256 JWTs the local
+   functions gateway rejects; the functions authenticate users themselves via `requireUser`.
+   `supabase/.env.local` must contain `OPENAI_API_KEY=...` — if it's the placeholder, AI features
+   will 500; ask the user for a key rather than inventing one.
 5. **Web app**: `npm run dev` (background), then open the printed URL.
 
 Useful while running:
