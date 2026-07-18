@@ -12,7 +12,7 @@ const navItems = [
 ]
 
 export function AppLayout() {
-  const { session, loading } = useAuth()
+  const { session, loading, isPasswordRecovery } = useAuth()
   const contextVersion = useCurrentContextVersionId()
 
   if (loading || (session && contextVersion.isLoading)) {
@@ -22,7 +22,10 @@ export function AppLayout() {
       </div>
     )
   }
-  if (!session) return <Navigate to="/login" replace />
+  // Signed-out visitors land on the marketing page, not straight at the login form.
+  if (!session) return <Navigate to="/welcome" replace />
+  // A recovering user must set a new password before entering onboarding or the app shell.
+  if (isPasswordRecovery) return <Navigate to="/reset-password" replace />
   if (contextVersion.isError) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 text-sm text-zinc-400">

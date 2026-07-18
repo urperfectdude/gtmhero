@@ -1,6 +1,6 @@
 ---
 name: sdlc
-description: Run a feature through the full SDLC cycle using the project subagents — requirements → plan → implementation → QA → release. Use when the user asks to build a non-trivial feature "through the SDLC", "with the full cycle", or invokes /sdlc <feature description>.
+description: Run a feature through the full SDLC cycle using the project subagents — requirements → plan → implementation → QA. Use when the user asks to build a non-trivial feature "through the SDLC", "with the full cycle", or invokes /sdlc <feature description>.
 ---
 
 # SDLC cycle
@@ -15,7 +15,9 @@ input. Do not skip phases; do not blend their responsibilities.
 | 2. Design | `solution-architect` | `plans/<feature>.md` |
 | 3. Implementation | `implementer` | code + Deviations section in the plan |
 | 4. QA | `qa-verifier` | `docs/qa/<feature>.md` |
-| 5. Release | `release-manager` | commit (push left to the user) |
+
+Committing and releasing is not part of this cycle — stop after QA and let the user decide when
+and how to commit/release.
 
 Rules:
 - Derive one kebab-case `<feature>` slug up front and pass it to every agent so artifacts line up.

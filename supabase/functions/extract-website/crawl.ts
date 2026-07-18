@@ -24,6 +24,7 @@ export interface CrawledPage {
   url: string
   title: string
   text: string
+  html: string // raw fetched HTML, for brand.ts's logo/color heuristics only
 }
 
 export interface CrawlResult {
@@ -400,7 +401,7 @@ export async function crawlSite(inputUrl: string): Promise<CrawlResult> {
   const socialLinks = extractSocialLinks(homepage.html)
   const homeText = htmlToText(homepage.html)
   const pages: CrawledPage[] = [
-    { url: homepage.finalUrl.href, title: homeText.title, text: homeText.text },
+    { url: homepage.finalUrl.href, title: homeText.title, text: homeText.text, html: homepage.html },
   ]
 
   const links = pickImportantLinks(homepage.html, homepage.finalUrl)
@@ -409,7 +410,7 @@ export async function crawlSite(inputUrl: string): Promise<CrawlResult> {
       const target = await validateTarget(link.href) // re-vet every discovered link
       const page = await fetchHtml(target, budget, deadline)
       const { title, text } = htmlToText(page.html)
-      return { url: page.finalUrl.href, title, text }
+      return { url: page.finalUrl.href, title, text, html: page.html }
     }),
   )
   for (const result of results) {

@@ -48,6 +48,10 @@ v1 is download-only.
    supabase functions deploy
    ```
 4. (Optional) Enable the Google provider under **Auth → Providers** for Google login.
+5. Password reset requires your deployed GitHub Pages origin to be allow-listed under
+   **Auth → URL Configuration → Redirect URLs** (e.g. `https://<user>.github.io/<repo>/**`) —
+   without it, `resetPasswordForEmail`'s redirect silently fails. Locally, `supabase/config.toml`
+   already allow-lists `http://localhost:5173/**` for `supabase start`'s local GoTrue.
 
 ### 2. GitHub
 

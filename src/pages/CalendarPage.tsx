@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { addMonths, format, startOfMonth } from 'date-fns'
-import { CalendarPlus, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react'
+import { CalendarPlus, ChevronLeft, ChevronRight, Plus, RefreshCw } from 'lucide-react'
 import type { CalendarItem } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { Tooltip } from '@/components/ui/tooltip'
-import { useCalendar, useItems } from '@/features/calendar/queries'
+import { useCalendar, useItems, useScheduledAtEditedIds } from '@/features/calendar/queries'
 import { MonthWizard } from '@/features/calendar/MonthWizard'
 import { MonthGrid } from '@/features/calendar/MonthGrid'
 import { TrackingHeader } from '@/features/calendar/TrackingHeader'
@@ -15,10 +15,12 @@ export function CalendarPage() {
   const [monthDate, setMonthDate] = useState(() => startOfMonth(new Date()))
   const [wizardOpen, setWizardOpen] = useState(false)
   const [selected, setSelected] = useState<CalendarItem | null>(null)
+  const [creating, setCreating] = useState<{ date: string } | null>(null)
 
   const month = format(monthDate, 'yyyy-MM-dd')
   const calendar = useCalendar(month)
   const items = useItems(calendar.data?.id)
+  const editedTimeIds = useScheduledAtEditedIds(items.data?.map((i) => i.id) ?? [])
 
   const selectedItem = selected ? (items.data?.find((i) => i.id === selected.id) ?? selected) : null
   const hasPlan = !!calendar.data && calendar.data.status !== 'draft'
@@ -61,7 +63,16 @@ export function CalendarPage() {
           </Button>
         </div>
 
-        {noKey ? <Tooltip label="Add your OpenAI API key in Settings first">{planButton}</Tooltip> : planButton}
+        <div className="flex items-center gap-2">
+          <Button
+            variant="secondary"
+            onClick={() => setCreating({ date: format(new Date(), 'yyyy-MM-dd') })}
+          >
+            <Plus className="size-4" />
+            Add item
+          </Button>
+          {noKey ? <Tooltip label="Add your OpenAI API key in Settings first">{planButton}</Tooltip> : planButton}
+        </div>
       </div>
 
       {calendar.data?.status === 'generating' && (
@@ -84,7 +95,14 @@ export function CalendarPage() {
               <span className="font-semibold text-zinc-700">Monthly goal:</span> {calendar.data.goal}
             </p>
           )}
-          <MonthGrid month={month} items={items.data ?? []} onSelect={setSelected} />
+          <MonthGrid
+            month={month}
+            items={items.data ?? []}
+            calendarId={calendar.data?.id}
+            editedTimeIds={editedTimeIds.data ?? new Set()}
+            onSelect={setSelected}
+            onAddItem={(date) => setCreating({ date: format(date, 'yyyy-MM-dd') })}
+          />
         </>
       ) : calendar.isLoading ? (
         <div className="rounded-2xl border border-zinc-200 bg-white p-16 text-center text-sm text-zinc-400">
@@ -116,11 +134,23 @@ export function CalendarPage() {
 
       <MonthWizard
         month={month}
+        calendar={calendar.data ?? null}
         open={wizardOpen}
         onClose={() => setWizardOpen(false)}
         isRegenerate={hasPlan}
       />
-      <ItemDrawer item={selectedItem} onClose={() => setSelected(null)} />
+      <ItemDrawer
+        item={selectedItem}
+        createDefaults={creating ? { month, date: creating.date } : null}
+        onClose={() => {
+          setSelected(null)
+          setCreating(null)
+        }}
+        onCreated={(item) => {
+          setCreating(null)
+          setSelected(item)
+        }}
+      />
     </div>
   )
 }

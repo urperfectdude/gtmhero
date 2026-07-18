@@ -16,6 +16,16 @@ export interface ContextContent {
   usp?: string
   key_messaging?: string // frequently used messaging / taglines
   content_pillars?: string // comma-separated pillar names
+  // csv-import — optional so pre-existing versions stay valid
+  posting_frequency?: string // e.g. "3x/week, mostly Tue/Thu/Sat mornings"
+  historical_style_notes?: string // writing-style/voice observations from real captions
+  historical_topics?: string // topic clusters / campaign patterns observed
+  historical_ctas?: string // common CTAs observed
+  seasonality_notes?: string // timing/seasonal patterns
+  // logo-brand-extraction — optional so pre-existing versions stay valid
+  brand_colors_hex?: string[] // structured swatches alongside (not replacing) brand_colors
+  logo_asset_id?: string // snapshot pointer to brand_logos.id active when this version was
+                          // saved; NOT a DB FK, and explicitly excluded from contextToPrompt
 }
 
 export interface CurrentContext {
@@ -80,6 +90,15 @@ export function contextToPrompt(content: ContextContent | null): string {
     ['Content pillars', content.content_pillars],
     ['Competitors', content.competitors],
     ['Social profiles', content.social_links],
+    ['Posting frequency', content.posting_frequency],
+    ['Historical style notes', content.historical_style_notes],
+    ['Historical topics', content.historical_topics],
+    ['Historical CTAs', content.historical_ctas],
+    ['Seasonality notes', content.seasonality_notes],
+    [
+      'Brand colors (hex)',
+      content.brand_colors_hex?.length ? content.brand_colors_hex.join(', ') : undefined,
+    ],
   ]
   for (const [label, value] of extras) {
     if (value && value.trim()) lines.push(`${label}: ${value}`)

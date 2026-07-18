@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import {
   eachDayOfInterval,
   endOfMonth,
@@ -8,9 +9,11 @@ import {
   startOfMonth,
   startOfWeek,
 } from 'date-fns'
-import { GalleryHorizontal, Image, Video } from 'lucide-react'
-import type { CalendarItem, ContentType, ItemStatus } from '@/lib/types'
+import { GalleryHorizontal, Image, Plus, Video } from 'lucide-react'
+import type { CalendarItem, ContentType, ItemStatus, Priority } from '@/lib/types'
+import { LifecycleBadge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
+import { useUpdateItem } from './queries'
 
 const TYPE_ICONS: Record<ContentType, typeof Image> = {
   single_graphic: Image,
@@ -28,15 +31,31 @@ const CHIP_STYLES: Record<ItemStatus, string> = {
   skipped: 'bg-zinc-50 text-zinc-400 line-through',
 }
 
+const PRIORITY_BORDER: Record<Priority, string> = {
+  high: 'border-l-2 border-l-rose-500',
+  medium: 'border-l-2 border-l-zinc-300',
+  low: 'border-l-2 border-l-zinc-200',
+}
+
 export function MonthGrid({
   month,
   items,
+  calendarId,
+  editedTimeIds,
   onSelect,
+  onAddItem,
 }: {
   month: string
   items: CalendarItem[]
+  calendarId: string | undefined
+  editedTimeIds: Set<string>
   onSelect: (item: CalendarItem) => void
+  onAddItem: (date: Date) => void
 }) {
+  const update = useUpdateItem(calendarId)
+  const [draggingId, setDraggingId] = useState<string | null>(null)
+  const [dragOverDay, setDragOverDay] = useState<string | null>(null)
+
   const monthDate = new Date(month + 'T00:00:00')
   const days = eachDayOfInterval({
     start: startOfWeek(startOfMonth(monthDate), { weekStartsOn: 1 }),
@@ -48,6 +67,17 @@ export function MonthGrid({
     ;(acc[key] ??= []).push(item)
     return acc
   }, {})
+
+  function handleDrop(day: Date, e: React.DragEvent) {
+    e.preventDefault()
+    setDragOverDay(null)
+    const itemId = e.dataTransfer.getData('text/plain')
+    const item = items.find((i) => i.id === itemId)
+    if (!item) return
+    const timeOfDay = format(new Date(item.scheduled_at), 'HH:mm:ss')
+    const scheduled_at = `${format(day, 'yyyy-MM-dd')}T${timeOfDay}`
+    update.mutate({ item, changes: { scheduled_at } })
+  }
 
   return (
     <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">
@@ -63,37 +93,66 @@ export function MonthGrid({
           const key = format(day, 'yyyy-MM-dd')
           const dayItems = itemsByDay[key] ?? []
           const inMonth = isSameMonth(day, monthDate)
+          const isDragOver = dragOverDay === key
           return (
             <div
               key={key}
+              onDragOver={(e) => {
+                e.preventDefault()
+                setDragOverDay(key)
+              }}
+              onDragLeave={() => setDragOverDay((cur) => (cur === key ? null : cur))}
+              onDrop={(e) => handleDrop(day, e)}
               className={cn(
-                'min-h-24 border-t border-r border-zinc-100 p-1.5 last:border-r-0',
+                'group/day min-h-24 border-t border-r border-zinc-100 p-1.5 last:border-r-0',
                 !inMonth && 'bg-zinc-50/60',
+                isDragOver && 'ring-2 ring-inset ring-brand-300',
               )}
             >
-              <span
-                className={cn(
-                  'mb-1 inline-flex size-6 items-center justify-center rounded-full text-xs',
-                  isToday(day) ? 'bg-brand-600 font-bold text-white' : inMonth ? 'text-zinc-600' : 'text-zinc-300',
-                )}
-              >
-                {format(day, 'd')}
-              </span>
+              <div className="mb-1 flex items-center justify-between">
+                <span
+                  className={cn(
+                    'inline-flex size-6 items-center justify-center rounded-full text-xs',
+                    isToday(day) ? 'bg-brand-600 font-bold text-white' : inMonth ? 'text-zinc-600' : 'text-zinc-300',
+                  )}
+                >
+                  {format(day, 'd')}
+                </span>
+                <button
+                  onClick={() => onAddItem(day)}
+                  title="Add item"
+                  aria-label={`Add item on ${key}`}
+                  className="rounded p-0.5 text-zinc-300 opacity-0 hover:bg-zinc-100 hover:text-zinc-600 focus:opacity-100 group-hover/day:opacity-100"
+                >
+                  <Plus className="size-3.5" />
+                </button>
+              </div>
               <div className="space-y-1">
                 {dayItems.map((item) => {
                   const Icon = TYPE_ICONS[item.content_type]
+                  const timeLabel = editedTimeIds.has(item.id) ? 'Time' : 'Suggested time'
                   return (
                     <button
                       key={item.id}
+                      draggable
+                      onDragStart={(e) => {
+                        e.dataTransfer.setData('text/plain', item.id)
+                        e.dataTransfer.effectAllowed = 'move'
+                        setDraggingId(item.id)
+                      }}
+                      onDragEnd={() => setDraggingId(null)}
                       onClick={() => onSelect(item)}
-                      title={`${item.title} — ${format(new Date(item.scheduled_at), 'HH:mm')}`}
+                      title={`${item.title} — ${timeLabel}: ${format(new Date(item.scheduled_at), 'HH:mm')}`}
                       className={cn(
                         'flex w-full items-center gap-1 rounded-md px-1.5 py-1 text-left text-[11px] font-medium transition-colors',
                         CHIP_STYLES[item.status],
+                        PRIORITY_BORDER[item.priority],
+                        draggingId === item.id && 'opacity-50',
                       )}
                     >
                       <Icon className="size-3 shrink-0" />
                       <span className="truncate">{item.title}</span>
+                      <LifecycleBadge stage={item.lifecycle_stage} compact className="ml-auto shrink-0" />
                     </button>
                   )
                 })}

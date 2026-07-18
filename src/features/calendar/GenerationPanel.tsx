@@ -8,11 +8,12 @@ import { invokeFunction, signedUrl } from '@/lib/api'
 import type { CalendarItem, ItemGeneration } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { Tooltip } from '@/components/ui/tooltip'
-import { Textarea } from '@/components/ui/field'
+import { Input, Textarea } from '@/components/ui/field'
 import { OpenAIKeyGateBanner } from '@/components/ui/openai-key-gate-banner'
 import { isNoOpenAIKeyError } from '@/lib/aiGate'
-import { cn } from '@/lib/utils'
-import { useGenerations } from './queries'
+import { cn, slugify, triggerDownload } from '@/lib/utils'
+import { bumpLifecycleStage, markDownloaded, useGenerations, WIREFRAME_ADVANCE_FROM } from './queries'
+import { CarouselPanel } from './CarouselPanel'
 
 const SOCIALS = [
   { name: 'LinkedIn', icon: LinkedInIcon },
@@ -27,6 +28,8 @@ export function GenerationPanel({ item }: { item: CalendarItem }) {
   const [slide, setSlide] = useState(0)
   const [feedback, setFeedback] = useState('')
   const [wireframeDraft, setWireframeDraft] = useState<string | null>(null)
+  const [graphicPromptDraft, setGraphicPromptDraft] = useState<string | null>(null)
+  const [altTextDraft, setAltTextDraft] = useState<string | null>(null)
 
   const wireframes = useMemo(
     () => (generations.data ?? []).filter((g) => g.kind === 'wireframe' && g.is_selected),
@@ -40,6 +43,8 @@ export function GenerationPanel({ item }: { item: CalendarItem }) {
 
   useEffect(() => {
     setWireframeDraft(null)
+    setGraphicPromptDraft(null)
+    setAltTextDraft(null)
     setSlide(0)
   }, [item.id])
 
@@ -51,21 +56,31 @@ export function GenerationPanel({ item }: { item: CalendarItem }) {
   const wireframeMutation = useMutation({
     mutationFn: (body: { feedback?: string }) =>
       invokeFunction('generate-wireframe', { item_id: item.id, ...body }),
-    onSuccess: () => {
+    onSuccess: async () => {
       setFeedback('')
       setWireframeDraft(null)
+      await bumpLifecycleStage(item.id, 'generated', WIREFRAME_ADVANCE_FROM)
       invalidate()
     },
   })
 
   const imageMutation = useMutation({
     mutationFn: async (body: { slide_index?: number; feedback?: string }) => {
-      // Persist any manual wireframe edits before generating from it.
-      if (wireframeDraft != null && currentWireframe && wireframeDraft !== currentWireframe.wireframe_text) {
-        await supabase
-          .from('item_generations')
-          .update({ wireframe_text: wireframeDraft })
-          .eq('id', currentWireframe.id)
+      // Persist any manual wireframe/graphic-prompt/alt-text edits before generating from it.
+      if (currentWireframe) {
+        const patch: Partial<Pick<ItemGeneration, 'wireframe_text' | 'graphic_prompt' | 'alt_text'>> = {}
+        if (wireframeDraft != null && wireframeDraft !== currentWireframe.wireframe_text) {
+          patch.wireframe_text = wireframeDraft
+        }
+        if (graphicPromptDraft != null && graphicPromptDraft !== (currentWireframe.graphic_prompt ?? '')) {
+          patch.graphic_prompt = graphicPromptDraft
+        }
+        if (altTextDraft != null && altTextDraft !== (currentWireframe.alt_text ?? '')) {
+          patch.alt_text = altTextDraft
+        }
+        if (Object.keys(patch).length > 0) {
+          await supabase.from('item_generations').update(patch).eq('id', currentWireframe.id)
+        }
       }
       return invokeFunction('generate-image', { item_id: item.id, ...body })
     },
@@ -85,6 +100,10 @@ export function GenerationPanel({ item }: { item: CalendarItem }) {
         </p>
       </div>
     )
+  }
+
+  if (item.content_type === 'carousel') {
+    return <CarouselPanel item={item} />
   }
 
   const busy = wireframeMutation.isPending || imageMutation.isPending
@@ -117,6 +136,8 @@ export function GenerationPanel({ item }: { item: CalendarItem }) {
                     onClick={() => {
                       setSlide(w.slide_index)
                       setWireframeDraft(null)
+                      setGraphicPromptDraft(null)
+                      setAltTextDraft(null)
                     }}
                     className={cn(
                       'rounded-md px-2.5 py-1 text-xs font-medium',
@@ -142,6 +163,27 @@ export function GenerationPanel({ item }: { item: CalendarItem }) {
               Edit the wireframe text directly, or regenerate it with feedback. Plain text becomes
               on-image copy; [BRACKETED] parts describe visuals.
             </p>
+
+            <div className="mt-3 space-y-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-zinc-600">Graphic prompt</label>
+                <Textarea
+                  value={graphicPromptDraft ?? currentWireframe?.graphic_prompt ?? ''}
+                  onChange={(e) => setGraphicPromptDraft(e.target.value)}
+                  placeholder="Describes the final rendered graphic — sent to the image model."
+                  className="min-h-16 text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-zinc-600">Alt text</label>
+                <Input
+                  value={altTextDraft ?? currentWireframe?.alt_text ?? ''}
+                  onChange={(e) => setAltTextDraft(e.target.value)}
+                  placeholder="Accessibility description of the finished image"
+                  className="text-xs"
+                />
+              </div>
+            </div>
 
             <div className="mt-3 space-y-2">
               <Textarea
@@ -251,17 +293,13 @@ function ImageGallery({
     }
   }, [images])
 
-  async function markDownloaded() {
-    await supabase.from('calendar_items').update({ status: 'downloaded' }).eq('id', item.id)
-    queryClient.invalidateQueries({ queryKey: ['items', item.calendar_id] })
-  }
-
   async function downloadOne(img: ItemGeneration) {
     const url = urls[img.id]
     if (!url) return
     const blob = await (await fetch(url)).blob()
     triggerDownload(blob, `${slugify(item.title)}-slide-${img.slide_index + 1}.png`)
-    await markDownloaded()
+    await markDownloaded(item)
+    queryClient.invalidateQueries({ queryKey: ['items', item.calendar_id] })
   }
 
   async function downloadAll() {
@@ -276,7 +314,8 @@ function ImageGallery({
     )
     const blob = await zip.generateAsync({ type: 'blob' })
     triggerDownload(blob, `${slugify(item.title)}.zip`)
-    await markDownloaded()
+    await markDownloaded(item)
+    queryClient.invalidateQueries({ queryKey: ['items', item.calendar_id] })
   }
 
   if (images.length === 0) return null
@@ -287,7 +326,11 @@ function ImageGallery({
         {images.map((img) => (
           <figure key={img.id} className="group relative overflow-hidden rounded-xl border border-zinc-200">
             {urls[img.id] ? (
-              <img src={urls[img.id]} alt={`Slide ${img.slide_index + 1}`} className="aspect-square w-full object-cover" />
+              <img
+                src={urls[img.id]}
+                alt={img.alt_text ?? `Slide ${img.slide_index + 1}`}
+                className="aspect-square w-full object-cover"
+              />
             ) : (
               <div className="flex aspect-square w-full animate-pulse items-center justify-center bg-zinc-100 text-xs text-zinc-400">
                 Loading…
@@ -324,15 +367,3 @@ function ImageGallery({
   )
 }
 
-function triggerDownload(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  a.click()
-  URL.revokeObjectURL(url)
-}
-
-function slugify(text: string): string {
-  return text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'post'
-}

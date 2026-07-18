@@ -9,6 +9,7 @@ import type { ContextContent } from '../_shared/context.ts'
 import { CrawlError, crawlSite } from './crawl.ts'
 import { resolveOpenAIKey } from '../_shared/keys.ts'
 import { aiErrorResponse } from '../_shared/errors.ts'
+import { dedupeColors, discoverLogo, extractCssColorCandidates, LOGO_BUDGET_MS, sampleDominantColors } from './brand.ts'
 
 const MAX_PROMPT_CHARS = 30_000
 
@@ -19,7 +20,7 @@ const SYSTEM =
   `offerings lists primary products AND services. ` +
   `audience describes who the company serves. ` +
   `tone describes the brand voice in a short phrase. ` +
-  `brand_colors only if clearly evident from the text, else "". ` +
+  `brand_colors: if COLOR CANDIDATES are listed, write one short human-readable phrase describing them (e.g. "Deep violet (#4C1D95) and white, minimal") grounded in those exact hex values — do not invent colors outside that list; if none are listed, only mention colors clearly evident from the text, else "". ` +
   `usp is the unique selling proposition in one sentence. ` +
   `key_messaging: 2-4 recurring taglines or phrases, comma-separated. ` +
   `content_pillars: 3-5 comma-separated topic pillars this brand should post about. ` +
@@ -27,6 +28,22 @@ const SYSTEM =
 
 interface ExtractBody {
   url?: string
+}
+
+interface LogoCandidateResponse {
+  previewDataUrl: string
+  sourceUrl: string
+  mimeType: string
+  source: string
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = ''
+  const chunkSize = 0x8000
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize))
+  }
+  return btoa(binary)
 }
 
 Deno.serve(async (req) => {
@@ -41,11 +58,39 @@ Deno.serve(async (req) => {
 
     const { pages, socialLinks } = await crawlSite(body.url)
 
+    // Best-effort brand-asset pass: a fresh, additive time budget that starts
+    // only after the text crawl is fully done — never stolen from crawlSite's
+    // own OVERALL_BUDGET_MS. Any failure here must never reach the catch
+    // block below and turn a working text extraction into a hard failure.
+    let logoCandidate: LogoCandidateResponse | null = null
+    let colorCandidates: string[] = []
+    try {
+      const brandDeadline = Date.now() + LOGO_BUDGET_MS
+      const cssColors = extractCssColorCandidates(pages.map((p) => p.html))
+      const found = await discoverLogo(pages, brandDeadline)
+      let imageColors: string[] = []
+      if (found) {
+        imageColors = await sampleDominantColors(found.bytes, found.mimeType)
+        logoCandidate = {
+          previewDataUrl: `data:${found.mimeType};base64,${bytesToBase64(found.bytes)}`,
+          sourceUrl: found.url,
+          mimeType: found.mimeType,
+          source: found.source,
+        }
+      }
+      colorCandidates = dedupeColors([...cssColors, ...imageColors]).slice(0, 6)
+    } catch (err) {
+      console.error('brand asset extraction failed (non-fatal):', err)
+    }
+
     let prompt = `WEBSITE: ${pages[0].url}\n`
     for (const page of pages) {
       const block = `\n--- PAGE: ${page.url} (${page.title || 'untitled'}) ---\n${page.text}\n`
       if (prompt.length + block.length > MAX_PROMPT_CHARS) break
       prompt += block
+    }
+    if (colorCandidates.length) {
+      prompt += `\nCOLOR CANDIDATES DETECTED ON SITE: ${colorCandidates.join(', ')}\n`
     }
 
     const extracted = await chatJSON<Record<string, unknown>>(apiKey, SYSTEM, prompt)
@@ -66,9 +111,15 @@ Deno.serve(async (req) => {
       usp: str(extracted.usp),
       key_messaging: str(extracted.key_messaging),
       content_pillars: str(extracted.content_pillars),
+      brand_colors_hex: colorCandidates,
     }
 
-    return jsonResponse({ draft, pages: pages.map((p) => ({ url: p.url, title: p.title })) })
+    return jsonResponse({
+      draft,
+      pages: pages.map((p) => ({ url: p.url, title: p.title })),
+      logoCandidate, // singular, nullable — see plan's naming clarification
+      colorCandidates,
+    })
   } catch (err) {
     if (err instanceof CrawlError) return errorResponse(err.message, err.status)
     return aiErrorResponse(err)

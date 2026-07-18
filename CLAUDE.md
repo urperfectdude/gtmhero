@@ -21,8 +21,8 @@ Vault, and every AI-calling Edge Function resolves and bills against the caller'
 ## SDLC workflow
 
 Non-trivial features go through the `/sdlc` skill, which chains the project subagents
-(`.claude/agents/`): requirements-analyst → solution-architect → implementer → qa-verifier →
-release-manager. Artifacts live in separate folders: requirements in `docs/requirements/`,
+(`.claude/agents/`): requirements-analyst → solution-architect → implementer → qa-verifier.
+Artifacts live in separate folders: requirements in `docs/requirements/`,
 implementation plans in `plans/`, QA reports in `docs/qa/` — one kebab-case slug per feature
 across all three. Trivial fixes skip the cycle.
 

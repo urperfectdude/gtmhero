@@ -29,6 +29,27 @@ ${feedback ? `\nREVISION FEEDBACK (apply this): ${feedback}` : ''}
 Flat modern design, strong typographic hierarchy, generous whitespace, no watermarks.`
 }
 
+/** Prompt built from the wireframe-authored graphic_prompt (functional input,
+ * not decorative) merged with the item's design_instructions and brand
+ * context. Used whenever the selected wireframe row has a non-null
+ * graphic_prompt; imagePrompt() above remains the fallback for wireframe rows
+ * created before this field existed. */
+function composedPrompt(
+  graphicPrompt: string,
+  designInstructions: string,
+  context: ContextContent | null,
+  slideInfo: string,
+  feedback?: string,
+): string {
+  return `${graphicPrompt}
+
+${slideInfo}
+${designInstructions.trim() ? `DESIGN INSTRUCTIONS (apply exactly): ${designInstructions}` : ''}
+BRAND STYLE: ${context ? `${context.brand_colors}. Tone: ${context.tone}. Business: ${context.business_description}` : 'clean, modern, professional'}
+${feedback ? `\nREVISION FEEDBACK (apply this): ${feedback}` : ''}
+Flat modern design, strong typographic hierarchy, generous whitespace, no watermarks.`
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
   const admin = adminClient()
@@ -54,7 +75,7 @@ Deno.serve(async (req) => {
 
     let wireframeQuery = admin
       .from('item_generations')
-      .select('slide_index, wireframe_text')
+      .select('slide_index, wireframe_text, graphic_prompt, alt_text')
       .eq('item_id', item.id)
       .eq('kind', 'wireframe')
       .eq('is_selected', true)
@@ -72,7 +93,6 @@ Deno.serve(async (req) => {
     await admin.from('calendar_items').update({ status: 'generating' }).eq('id', item.id)
 
     const context = await getCurrentContext(admin, user.id)
-    const totalSlides = item.content_type === 'carousel' ? undefined : 1
 
     const { data: lastAttempt } = await admin
       .from('item_generations')
@@ -85,23 +105,20 @@ Deno.serve(async (req) => {
     const attemptNo = (lastAttempt?.attempt_no ?? 0) + 1
 
     // Generate all requested slides in parallel to stay inside the function
-    // wall-clock limit for carousels.
+    // wall-clock limit.
     const results = await Promise.all(
       wireframes.map(async (wf) => {
-        const slideInfo =
-          item.content_type === 'carousel'
-            ? `CAROUSEL SLIDE ${wf.slide_index + 1}${totalSlides ? ` of ${totalSlides}` : ''} — keep visual style consistent across slides.`
-            : 'SINGLE POST GRAPHIC.'
-        const png = await generateImage(
-          apiKey,
-          imagePrompt(wf.wireframe_text ?? '', context.content, item, slideInfo, body.feedback),
-        )
+        const slideInfo = 'SINGLE POST GRAPHIC.'
+        const prompt = wf.graphic_prompt?.trim()
+          ? composedPrompt(wf.graphic_prompt, item.design_instructions ?? '', context.content, slideInfo, body.feedback)
+          : imagePrompt(wf.wireframe_text ?? '', context.content, item, slideInfo, body.feedback) // pre-migration fallback, unchanged
+        const png = await generateImage(apiKey, prompt)
         const path = `${user.id}/${item.id}/attempt-${attemptNo}-slide-${wf.slide_index}.png`
         const { error: uploadError } = await admin.storage
           .from('post-media')
           .upload(path, png, { contentType: 'image/png', upsert: true })
         if (uploadError) throw uploadError
-        return { slide_index: wf.slide_index, storage_path: path }
+        return { slide_index: wf.slide_index, storage_path: path, alt_text: wf.alt_text ?? null }
       }),
     )
 
@@ -125,6 +142,7 @@ Deno.serve(async (req) => {
           storage_path: r.storage_path,
           user_feedback: body.feedback ?? null,
           is_selected: true,
+          alt_text: r.alt_text,
         })),
       )
       .select('*')

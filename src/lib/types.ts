@@ -13,6 +13,35 @@ export type ItemStatus =
 
 export type ContextSource = 'user_edit' | 'ai_learning'
 
+export type Priority = 'low' | 'medium' | 'high'
+
+export type LifecycleStage =
+  | 'idea'
+  | 'draft'
+  | 'generated'
+  | 'reviewed'
+  | 'approved'
+  | 'published'
+  | 'archived'
+
+export interface PlanningInputs {
+  product_launches?: string
+  festivals?: string
+  offers?: string
+  events?: string
+  announcements?: string
+  topics_to_avoid?: string
+}
+
+export const EMPTY_PLANNING_INPUTS: PlanningInputs = {
+  product_launches: '',
+  festivals: '',
+  offers: '',
+  events: '',
+  announcements: '',
+  topics_to_avoid: '',
+}
+
 export interface ContextContent {
   business_description: string
   audience: string
@@ -29,6 +58,16 @@ export interface ContextContent {
   usp?: string
   key_messaging?: string // frequently used messaging / taglines
   content_pillars?: string // comma-separated pillar names
+  // csv-import — optional so pre-existing versions stay valid
+  posting_frequency?: string // e.g. "3x/week, mostly Tue/Thu/Sat mornings"
+  historical_style_notes?: string // writing-style/voice observations from real captions
+  historical_topics?: string // topic clusters / campaign patterns observed
+  historical_ctas?: string // common CTAs observed
+  seasonality_notes?: string // timing/seasonal patterns
+  // logo-brand-extraction — optional so pre-existing versions stay valid
+  brand_colors_hex?: string[] // structured swatches alongside (not replacing) brand_colors
+  logo_asset_id?: string // snapshot pointer to brand_logos.id active when this version was
+                          // saved; NOT a DB FK, and explicitly excluded from contextToPrompt
 }
 
 export const EMPTY_CONTEXT: ContextContent = {
@@ -46,6 +85,13 @@ export const EMPTY_CONTEXT: ContextContent = {
   usp: '',
   key_messaging: '',
   content_pillars: '',
+  posting_frequency: '',
+  historical_style_notes: '',
+  historical_topics: '',
+  historical_ctas: '',
+  seasonality_notes: '',
+  brand_colors_hex: [],
+  logo_asset_id: '',
 }
 
 export interface BusinessContext {
@@ -75,6 +121,7 @@ export interface Calendar {
   notes: string | null
   status: 'draft' | 'generating' | 'ready' | 'failed'
   context_version_id: string | null
+  planning_inputs: PlanningInputs
   created_at: string
 }
 
@@ -88,20 +135,30 @@ export interface CalendarItem {
   content_type: ContentType
   theme: string | null
   status: ItemStatus
+  priority: Priority
+  lifecycle_stage: LifecycleStage
   position: number
   created_at: string
+  headline: string
+  hook: string
+  cta: string
+  design_instructions: string
 }
 
 export interface ItemGeneration {
   id: string
   item_id: string
-  kind: 'wireframe' | 'image'
+  kind: 'wireframe' | 'image' | 'carousel_slide'
   attempt_no: number
   slide_index: number
   wireframe_text: string | null
   user_feedback: string | null
   storage_path: string | null
   is_selected: boolean
+  graphic_prompt: string | null
+  alt_text: string | null
+  slide_headline: string | null
+  slide_body: string | null
   created_at: string
 }
 

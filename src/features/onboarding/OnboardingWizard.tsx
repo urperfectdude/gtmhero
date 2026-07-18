@@ -1,18 +1,29 @@
 import { useRef, useState } from 'react'
-import { CalendarRange, Check, Globe, KeyRound, Loader2, LogOut, ShieldCheck, Sparkles } from 'lucide-react'
+import { CalendarRange, Check, FileSpreadsheet, Globe, KeyRound, Loader2, LogOut, ShieldCheck, Sparkles } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
-import { cn } from '@/lib/utils'
+import { cn, normalizeUrl, takeLandingWebsite } from '@/lib/utils'
 import { keyErrorMessage } from '@/lib/aiGate'
 import { EMPTY_CONTEXT, type ContextContent } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { FieldGroup, Input, Textarea } from '@/components/ui/field'
 import { useOpenAIKeyStatus, useSaveOpenAIKey } from '@/features/settings/queries'
+import { CsvUploader } from '@/features/csv-import/CsvUploader'
+import { useMarkCsvUploadApplied, type CsvDraft, type CsvUpload } from '@/features/csv-import/queries'
+import { BrandAssetsPanel } from '@/features/brand-assets/BrandAssetsPanel'
+import { ColorSwatches } from '@/features/brand-assets/ColorSwatches'
+import { LogoCandidateCard } from '@/features/brand-assets/LogoCandidateCard'
+import { useBrandLogos, useKeepExtractedLogo } from '@/features/brand-assets/queries'
+import type { LogoCandidate } from '@/features/brand-assets/types'
 import { useExtractWebsite, useSaveOnboardingContext, type ExtractResponse } from './queries'
+
+// Text-valued ContextContent keys only — brand_colors_hex is a string[] and
+// is edited via ColorSwatches instead, never through this generic field list.
+type TextContextKey = Exclude<keyof ContextContent, 'brand_colors_hex'>
 
 // Same field list/order as ContextPage, plus wizard-specific required flags.
 const REVIEW_FIELDS: {
-  key: keyof ContextContent
+  key: TextContextKey
   label: string
   hint?: string
   multiline: boolean
@@ -29,31 +40,24 @@ const REVIEW_FIELDS: {
   { key: 'usp', label: 'Unique selling proposition', hint: 'The one thing that sets you apart', multiline: false, required: false },
   { key: 'key_messaging', label: 'Key messaging', hint: 'Recurring taglines or phrases, comma-separated', multiline: true, required: false },
   { key: 'content_pillars', label: 'Content pillars', hint: 'Topics to post about, comma-separated', multiline: false, required: false },
+  { key: 'posting_frequency', label: 'Posting frequency', hint: 'Usually filled by CSV import', multiline: false, required: false },
+  { key: 'historical_style_notes', label: 'Historical style notes', hint: 'Usually filled by CSV import', multiline: true, required: false },
+  { key: 'historical_topics', label: 'Historical topics', hint: 'Usually filled by CSV import', multiline: true, required: false },
+  { key: 'historical_ctas', label: 'Historical CTAs', hint: 'Usually filled by CSV import', multiline: true, required: false },
+  { key: 'seasonality_notes', label: 'Seasonality notes', hint: 'Usually filled by CSV import', multiline: true, required: false },
   { key: 'competitors', label: 'Competitors', hint: 'Who else is your audience comparing you to?', multiline: true, required: false },
   { key: 'social_links', label: 'Social media links', hint: 'One profile URL per line — used as context only for now', multiline: true, required: false },
   { key: 'dos_and_donts', label: "Do's and don'ts", hint: 'Anything the AI must always or never do', multiline: true, required: false },
 ]
 
-/** Prepends https:// when the scheme is missing, then validates shape. */
-function normalizeUrl(raw: string): string | null {
-  let value = raw.trim()
-  if (!value) return null
-  if (!/^https?:\/\//i.test(value)) value = `https://${value}`
-  try {
-    const url = new URL(value)
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
-    if (!url.hostname.includes('.')) return null
-    return url.href
-  } catch {
-    return null
-  }
-}
-
-type Step = 1 | 2 | 3 | 4
+type Step = 1 | 2 | 3 | 4 | 5
 
 export function OnboardingWizard({ email, onDone }: { email: string; onDone: () => void }) {
   const [step, setStep] = useState<Step>(1)
-  const [form, setForm] = useState<ContextContent>({ ...EMPTY_CONTEXT })
+  const [form, setForm] = useState<ContextContent>(() => {
+    const landingWebsite = takeLandingWebsite()
+    return landingWebsite ? { ...EMPTY_CONTEXT, website_url: landingWebsite } : { ...EMPTY_CONTEXT }
+  })
   const [urlError, setUrlError] = useState<string | null>(null)
   const [extractError, setExtractError] = useState<string | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
@@ -61,6 +65,11 @@ export function OnboardingWizard({ email, onDone }: { email: string; onDone: () 
   const [hasDraft, setHasDraft] = useState(false)
   const [dirtySinceDraft, setDirtySinceDraft] = useState(false)
   const [apiKeyInput, setApiKeyInput] = useState('')
+  const [csvUpload, setCsvUpload] = useState<{ id: string; filename: string; rowCount: number } | null>(null)
+  // The single best-guess logo candidate found by the most recent analyze
+  // call, cleared once kept or discarded this session. Not persisted itself
+  // — see useKeepExtractedLogo for the actual Storage/table write.
+  const [logoCandidate, setLogoCandidate] = useState<LogoCandidate | null>(null)
   // Bumped on cancel/skip so a late-resolving extraction is discarded
   // (supabase-js invoke has no abort signal — the request just completes unused).
   const runId = useRef(0)
@@ -69,13 +78,16 @@ export function OnboardingWizard({ email, onDone }: { email: string; onDone: () 
   const save = useSaveOnboardingContext()
   const openaiKeyStatus = useOpenAIKeyStatus()
   const saveKey = useSaveOpenAIKey()
+  const markCsvApplied = useMarkCsvUploadApplied()
+  const brandLogos = useBrandLogos()
+  const keepLogo = useKeepExtractedLogo()
 
   const websiteUrl = (form.website_url ?? '').trim()
   const analyzing = extract.isPending
   const hasOpenAIKey = openaiKeyStatus.data?.hasKey === true
   const missing = REVIEW_FIELDS.filter((f) => f.required && !(form[f.key] ?? '').trim())
 
-  function setField(key: keyof ContextContent, value: string) {
+  function setField(key: TextContextKey, value: string) {
     setForm((f) => ({ ...f, [key]: value }))
     if (step === 4 && hasDraft) setDirtySinceDraft(true)
   }
@@ -99,13 +111,17 @@ export function OnboardingWizard({ email, onDone }: { email: string; onDone: () 
   }
 
   function continueFromKeyStep() {
-    setStep(websiteUrl ? 3 : 4) // manual path — extraction step is skipped entirely
+    setStep(websiteUrl ? 3 : 4) // no website — website-analyze step is skipped, straight to CSV import
   }
 
   function applyDraft(data: ExtractResponse) {
     setPagesCrawled(data.pages)
     setHasDraft(true)
     setDirtySinceDraft(false)
+    // Replaces any previous candidate exactly like the rest of data.draft —
+    // never touches already-kept/uploaded brand_logos rows (those persist
+    // independently, read live by BrandAssetsPanel).
+    setLogoCandidate(data.logoCandidate)
     setForm((f) => ({
       ...EMPTY_CONTEXT,
       ...data.draft,
@@ -113,6 +129,16 @@ export function OnboardingWizard({ email, onDone }: { email: string; onDone: () 
       company_name: f.company_name?.trim() ? f.company_name : (data.draft.company_name ?? ''),
       website_url: f.website_url?.trim() ? f.website_url : (data.draft.website_url ?? ''),
     }))
+  }
+
+  function keepLogoCandidate() {
+    if (!logoCandidate) return
+    keepLogo.mutate({ candidate: logoCandidate }, { onSuccess: () => setLogoCandidate(null) })
+  }
+
+  function discardLogoCandidate() {
+    // Purely local — no re-fetch, no model call.
+    setLogoCandidate(null)
   }
 
   function startAnalyze() {
@@ -149,6 +175,30 @@ export function OnboardingWizard({ email, onDone }: { email: string; onDone: () 
     setStep(2) // the key step, not all the way back to Basics
   }
 
+  // Step 4 — optional CSV import. Onboarding has no pre-existing context to
+  // protect, so a suggested tone/content_pillars/key_messaging is accepted
+  // only if the just-crawled website draft (or the user) hasn't already
+  // filled that field — avoids clobbering the website draft.
+  function applyCsvDraft(upload: CsvUpload, draft: CsvDraft) {
+    setCsvUpload({ id: upload.id, filename: upload.filename, rowCount: upload.row_count })
+    setForm((f) => {
+      const next: ContextContent = { ...f, ...draft.new_fields }
+      for (const [key, value] of Object.entries(draft.suggested_updates) as [TextContextKey, string | undefined][]) {
+        if (value && !(f[key] ?? '').trim()) next[key] = value
+      }
+      return next
+    })
+    setStep(5)
+  }
+
+  function skipCsvStep() {
+    setStep(5)
+  }
+
+  function backFromCsvStep() {
+    setStep(websiteUrl ? 3 : 2)
+  }
+
   function finish() {
     setSaveError(null)
     if (!hasOpenAIKey) {
@@ -165,12 +215,23 @@ export function OnboardingWizard({ email, onDone }: { email: string; onDone: () 
         return
       }
     }
-    const note = url
-      ? `Initial context created during onboarding from ${new URL(url).hostname}.`
+    const noteParts = [
+      url && `from ${new URL(url).hostname}`,
+      csvUpload && `and ${csvUpload.rowCount} rows imported from ${csvUpload.filename}`,
+    ].filter(Boolean)
+    const note = noteParts.length
+      ? `Initial context created during onboarding ${noteParts.join(' ')}.`
       : 'Initial context created during onboarding (entered manually).'
+    const activeLogoId = brandLogos.data?.find((l) => l.is_active)?.id ?? ''
     save.mutate(
-      { content: { ...form, website_url: url ?? '' }, note },
-      { onSuccess: onDone, onError: (err) => setSaveError(err.message) },
+      { content: { ...form, website_url: url ?? '', logo_asset_id: activeLogoId }, note },
+      {
+        onSuccess: (data) => {
+          if (csvUpload) markCsvApplied.mutate({ uploadId: csvUpload.id, versionId: data.version.id })
+          onDone()
+        },
+        onError: (err) => setSaveError(err.message),
+      },
     )
   }
 
@@ -317,8 +378,8 @@ export function OnboardingWizard({ email, onDone }: { email: string; onDone: () 
                     Reading your website…
                   </p>
                   <p className="mt-1.5 text-xs text-brand-700">
-                    We crawl your homepage plus up to 5 key pages and draft your profile. This can
-                    take up to ~30 seconds.
+                    We crawl your homepage plus up to 5 key pages and draft your profile, including a
+                    logo and brand colors when we can find them. This can take up to ~40 seconds.
                   </p>
                 </div>
               ) : (
@@ -365,6 +426,30 @@ export function OnboardingWizard({ email, onDone }: { email: string; onDone: () 
 
           {step === 4 && (
             <div className="space-y-4">
+              <div className="flex items-center gap-2 text-sm text-zinc-700">
+                <FileSpreadsheet className="size-4 shrink-0 text-brand-600" />
+                <span className="font-medium">Import your past content (optional)</span>
+              </div>
+              <p className="text-sm text-zinc-500">
+                Have a spreadsheet of what you've already posted? Upload it and we'll learn your
+                cadence and voice from it.
+              </p>
+
+              <CsvUploader onAnalyzed={applyCsvDraft} />
+
+              <div className="flex justify-between pt-2">
+                <Button type="button" variant="ghost" onClick={backFromCsvStep}>
+                  Back
+                </Button>
+                <Button type="button" variant="secondary" onClick={skipCsvStep}>
+                  Skip — I don't have one
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {step === 5 && (
+            <div className="space-y-4">
               {hasDraft && pagesCrawled && (
                 <div className="rounded-xl bg-emerald-50 p-3 text-xs leading-relaxed text-emerald-800">
                   AI drafted this profile from {pagesCrawled.length} page
@@ -373,17 +458,57 @@ export function OnboardingWizard({ email, onDone }: { email: string; onDone: () 
                 </div>
               )}
 
+              {csvUpload && (
+                <div className="rounded-xl bg-emerald-50 p-3 text-xs leading-relaxed text-emerald-800">
+                  AI drafted historical fields from {csvUpload.rowCount} rows in {csvUpload.filename}.
+                  Review and edit anything — nothing is saved until you finish.
+                </div>
+              )}
+
               {REVIEW_FIELDS.map(({ key, label, hint, multiline, required }) => (
-                <FieldGroup key={key} label={required ? label : `${label} (optional)`} hint={hint}>
-                  {multiline ? (
-                    <Textarea
-                      value={form[key] ?? ''}
-                      onChange={(e) => setField(key, e.target.value)}
-                    />
-                  ) : (
-                    <Input value={form[key] ?? ''} onChange={(e) => setField(key, e.target.value)} />
+                <div key={key}>
+                  <FieldGroup label={required ? label : `${label} (optional)`} hint={hint}>
+                    {multiline ? (
+                      <Textarea
+                        value={form[key] ?? ''}
+                        onChange={(e) => setField(key, e.target.value)}
+                      />
+                    ) : (
+                      <Input value={form[key] ?? ''} onChange={(e) => setField(key, e.target.value)} />
+                    )}
+                  </FieldGroup>
+                  {key === 'brand_colors' && (
+                    <>
+                      <div className="mt-2">
+                        <ColorSwatches
+                          colors={form.brand_colors_hex ?? []}
+                          onChange={(next) => setForm((f) => ({ ...f, brand_colors_hex: next }))}
+                        />
+                      </div>
+                      {/* Logo — shown unconditionally, regardless of whether website
+                          analysis ran or found anything (an empty state with only
+                          "upload your own" is a normal outcome). */}
+                      <div className="mt-4 space-y-3">
+                        <FieldGroup label="Logo (optional)">
+                          {logoCandidate && (
+                            <div className="mb-3">
+                              <LogoCandidateCard
+                                candidate={logoCandidate}
+                                onKeep={keepLogoCandidate}
+                                onDiscard={discardLogoCandidate}
+                                keeping={keepLogo.isPending}
+                              />
+                              {keepLogo.isError && (
+                                <p className="mt-1 text-xs text-red-600">{keepLogo.error.message}</p>
+                              )}
+                            </div>
+                          )}
+                          <BrandAssetsPanel compact />
+                        </FieldGroup>
+                      </div>
+                    </>
                   )}
-                </FieldGroup>
+                </div>
               ))}
 
               {saveError && <p className="text-sm text-red-600">{saveError}</p>}
@@ -398,7 +523,7 @@ export function OnboardingWizard({ email, onDone }: { email: string; onDone: () 
                   <Button
                     type="button"
                     variant="ghost"
-                    onClick={() => setStep(websiteUrl ? 3 : 2)}
+                    onClick={() => setStep(4)}
                     disabled={save.isPending}
                   >
                     Back
@@ -434,7 +559,7 @@ export function OnboardingWizard({ email, onDone }: { email: string; onDone: () 
 }
 
 function StepIndicator({ step }: { step: Step }) {
-  const steps = ['Basics', 'OpenAI key', 'Analyze', 'Review & approve']
+  const steps = ['Basics', 'OpenAI key', 'Website', 'Import CSV', 'Review & approve']
   return (
     <ol className="mb-5 flex items-center justify-center">
       {steps.map((label, i) => {

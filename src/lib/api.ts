@@ -34,8 +34,8 @@ export async function invokeFunction<T>(name: string, body: Record<string, unkno
   return data as T
 }
 
-export async function signedUrl(path: string, expiresIn = 3600): Promise<string> {
-  const { data, error } = await supabase.storage.from('post-media').createSignedUrl(path, expiresIn)
+export async function signedUrl(path: string, expiresIn = 3600, bucket = 'post-media'): Promise<string> {
+  const { data, error } = await supabase.storage.from(bucket).createSignedUrl(path, expiresIn)
   if (error || !data) throw error ?? new Error('Could not create signed URL')
   return data.signedUrl
 }

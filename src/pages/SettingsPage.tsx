@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { Dialog } from '@/components/ui/dialog'
 import { FieldGroup, Input } from '@/components/ui/field'
 import { useOpenAIKeyStatus, useRemoveOpenAIKey, useSaveOpenAIKey } from '@/features/settings/queries'
+import { BrandAssetsPanel } from '@/features/brand-assets/BrandAssetsPanel'
 
 export function SettingsPage() {
   const status = useOpenAIKeyStatus()
@@ -131,6 +132,8 @@ export function SettingsPage() {
           </div>
         )}
       </section>
+
+      <BrandAssetsPanel compact />
 
       <Dialog open={confirmOpen} onClose={() => setConfirmOpen(false)} title="Remove your OpenAI key?">
         <div className="space-y-4">

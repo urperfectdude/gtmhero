@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Sparkles } from 'lucide-react'
 import { format } from 'date-fns'
+import type { Calendar } from '@/lib/types'
 import { Dialog } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { FieldGroup, Input, Select, Textarea } from '@/components/ui/field'
@@ -10,11 +11,13 @@ import { useGenerateCalendar } from './queries'
 
 export function MonthWizard({
   month,
+  calendar,
   open,
   onClose,
   isRegenerate,
 }: {
   month: string
+  calendar: Calendar | null
   open: boolean
   onClose: () => void
   isRegenerate: boolean
@@ -23,7 +26,31 @@ export function MonthWizard({
   const [frequency, setFrequency] = useState(3)
   const [themes, setThemes] = useState('')
   const [notes, setNotes] = useState('')
+  const [productLaunches, setProductLaunches] = useState('')
+  const [festivals, setFestivals] = useState('')
+  const [offers, setOffers] = useState('')
+  const [events, setEvents] = useState('')
+  const [announcements, setAnnouncements] = useState('')
+  const [topicsToAvoid, setTopicsToAvoid] = useState('')
   const generate = useGenerateCalendar(month)
+
+  // Prefill from the existing calendar row whenever the dialog opens (covers both "Regenerate
+  // month" and, harmlessly, first-time "Plan this month" when calendar is null → all fields stay
+  // empty, same as before this feature).
+  useEffect(() => {
+    if (!open) return
+    setGoal(calendar?.goal ?? '')
+    setFrequency(calendar?.frequency ?? 3)
+    setThemes(calendar?.themes?.join(', ') ?? '')
+    setNotes(calendar?.notes ?? '')
+    const pi = calendar?.planning_inputs ?? {}
+    setProductLaunches(pi.product_launches ?? '')
+    setFestivals(pi.festivals ?? '')
+    setOffers(pi.offers ?? '')
+    setEvents(pi.events ?? '')
+    setAnnouncements(pi.announcements ?? '')
+    setTopicsToAvoid(pi.topics_to_avoid ?? '')
+  }, [open, calendar?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function submit(e: React.FormEvent) {
     e.preventDefault()
@@ -33,6 +60,14 @@ export function MonthWizard({
         frequency,
         themes: themes.split(',').map((t) => t.trim()).filter(Boolean),
         notes,
+        planningInputs: {
+          product_launches: productLaunches,
+          festivals,
+          offers,
+          events,
+          announcements,
+          topics_to_avoid: topicsToAvoid,
+        },
       },
       { onSuccess: onClose },
     )
@@ -78,6 +113,59 @@ export function MonthWizard({
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder="Key dates, events, promos to plan around…"
+          />
+        </FieldGroup>
+
+        <hr className="border-zinc-100" />
+        <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
+          Optional: launches, offers, events, announcements…
+        </p>
+
+        <FieldGroup label="Product launches">
+          <Textarea
+            value={productLaunches}
+            onChange={(e) => setProductLaunches(e.target.value)}
+            placeholder="What's launching this month?"
+          />
+        </FieldGroup>
+
+        <FieldGroup label="Festivals / observances">
+          <Input
+            value={festivals}
+            onChange={(e) => setFestivals(e.target.value)}
+            placeholder="e.g. Diwali, Black Friday, Pride month"
+          />
+        </FieldGroup>
+
+        <FieldGroup label="Offers / promotions">
+          <Textarea
+            value={offers}
+            onChange={(e) => setOffers(e.target.value)}
+            placeholder="Any discounts or promotions running this month?"
+          />
+        </FieldGroup>
+
+        <FieldGroup label="Events">
+          <Textarea
+            value={events}
+            onChange={(e) => setEvents(e.target.value)}
+            placeholder="Webinars, conferences, meetups…"
+          />
+        </FieldGroup>
+
+        <FieldGroup label="Important announcements">
+          <Textarea
+            value={announcements}
+            onChange={(e) => setAnnouncements(e.target.value)}
+            placeholder="Anything the audience needs to know?"
+          />
+        </FieldGroup>
+
+        <FieldGroup label="Topics to avoid" hint="Treated as a hard constraint during generation">
+          <Textarea
+            value={topicsToAvoid}
+            onChange={(e) => setTopicsToAvoid(e.target.value)}
+            placeholder="e.g. competitor names, political topics"
           />
         </FieldGroup>
 

@@ -3,10 +3,13 @@ import { supabase } from '@/lib/supabase'
 import { invokeFunction } from '@/lib/api'
 import { useAuth } from '@/auth/AuthProvider'
 import type { ContextContent, ContextVersion } from '@/lib/types'
+import type { LogoCandidate } from '@/features/brand-assets/types'
 
 export interface ExtractResponse {
   draft: ContextContent
   pages: { url: string; title: string }[]
+  logoCandidate: LogoCandidate | null
+  colorCandidates: string[]
 }
 
 /**

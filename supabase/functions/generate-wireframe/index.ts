@@ -1,14 +1,14 @@
-// Produces ASCII wireframes for a calendar item's graphic (one per carousel
-// slide) so the user can approve/adjust the layout cheaply before any image
-// generation. Regeneration passes the previous wireframe + user feedback.
+// Produces an ASCII wireframe (plus graphic_prompt/alt_text) for a
+// single_graphic item's graphic, so the user can approve/adjust the layout
+// cheaply before any image generation. Regeneration passes the previous
+// wireframe + user feedback. Carousels are text-only and use
+// generate-carousel instead (see the 422 guard below).
 import { corsHeaders, errorResponse, jsonResponse } from '../_shared/cors.ts'
 import { adminClient, requireUser } from '../_shared/supabase.ts'
 import { chatJSON } from '../_shared/openai.ts'
 import { contextToPrompt, getCurrentContext } from '../_shared/context.ts'
 import { resolveOpenAIKey } from '../_shared/keys.ts'
 import { aiErrorResponse } from '../_shared/errors.ts'
-
-const CAROUSEL_SLIDES = 5
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
@@ -29,11 +29,14 @@ Deno.serve(async (req) => {
     if (item.content_type === 'video') {
       return errorResponse('Video generation is coming soon.', 422)
     }
+    if (item.content_type === 'carousel') {
+      return errorResponse('Carousels use generate-carousel, not generate-wireframe.', 422)
+    }
 
     const apiKey = await resolveOpenAIKey(admin, user.id)
 
     const context = await getCurrentContext(admin, user.id)
-    const slideCount = item.content_type === 'carousel' ? CAROUSEL_SLIDES : 1
+    const slideCount = 1
 
     // Previous selected wireframe (if any) for regeneration context.
     const { data: previous } = await admin
@@ -51,10 +54,10 @@ Deno.serve(async (req) => {
             .join('\n')}\nUSER FEEDBACK: ${body.feedback}`
         : ''
 
-    const result = await chatJSON<{ slides: { ascii: string }[] }>(
+    const result = await chatJSON<{ slides: { ascii: string; graphic_prompt: string; alt_text: string }[] }>(
       apiKey,
       `You design social media graphics as ASCII wireframes for user approval before image generation.
-Return JSON: {"slides": [{"ascii": "..."}]} with exactly ${slideCount} slide(s).
+Return JSON: {"slides": [{"ascii": "...", "graphic_prompt": "...", "alt_text": "..."}]} with exactly ${slideCount} slide(s).
 Each wireframe is a square-ish ASCII box (max ~44 chars wide, ~22 lines) drawn with +,-,| borders showing the layout zones AND the final on-image copy, e.g.:
 +------------------------------------------+
 |  [LOGO]                       @handle    |
@@ -67,7 +70,9 @@ Each wireframe is a square-ish ASCII box (max ~44 chars wide, ~22 lines) drawn w
 |   > CTA text here                        |
 |  brand footer bar ______________________ |
 +------------------------------------------+
-Zones in [BRACKETS] describe visuals; plain text is literal on-image copy. Keep copy punchy and on-brand. For carousels: slide 1 = hook, middle slides = value, last slide = CTA.`,
+Zones in [BRACKETS] describe visuals; plain text is literal on-image copy. Keep copy punchy and on-brand.
+graphic_prompt: a complete, standalone gpt-image-1 prompt describing the final graphic (not the ASCII box itself — actual visual direction: composition, imagery, mood).
+alt_text: a concise (<= 125 char) accessibility description of the finished image's content (not "a wireframe" — describe what the rendered graphic will show).`,
       `BUSINESS CONTEXT:\n${contextToPrompt(context.content)}\n
 POST TITLE: ${item.title}
 POST CAPTION: ${item.caption}
@@ -106,6 +111,8 @@ FORMAT: ${item.content_type}${previousBlock}`,
           wireframe_text: slide.ascii,
           user_feedback: body.feedback ?? null,
           is_selected: true,
+          graphic_prompt: slide.graphic_prompt ?? null,
+          alt_text: slide.alt_text ?? null,
         })),
       )
       .select('*')
