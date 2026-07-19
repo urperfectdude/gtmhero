@@ -183,13 +183,6 @@ export function LandingPage() {
       {/* Hero */}
       <section className="relative">
         <div className="relative mx-auto max-w-3xl px-6 pt-16 text-center sm:pt-24">
-          <p className="mb-6 inline-flex items-center gap-2 rounded-full border border-zinc-200 bg-white/80 px-3.5 py-1 text-xs font-medium tracking-wide text-zinc-500 shadow-sm motion-safe:animate-fade-up">
-            <span className="relative flex size-1.5">
-              <span className="absolute inline-flex size-full animate-ping rounded-full bg-brand-400 opacity-75" />
-              <span className="relative inline-flex size-1.5 rounded-full bg-brand-500" />
-            </span>
-            For technical founders who’d rather be building
-          </p>
           <h1 className="text-5xl leading-[1.05] font-bold tracking-tight text-balance motion-safe:animate-fade-up motion-safe:[animation-delay:80ms] sm:text-7xl">
             Great products don’t win.{' '}
             <span className="font-display font-normal italic text-brand-600">Distributed</span> ones do.
