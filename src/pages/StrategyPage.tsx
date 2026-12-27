@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
+import { useAuth } from '@/auth/AuthProvider'
 import { PublicShell } from '@/components/PublicShell'
 import { Button } from '@/components/ui/button'
 import { buttonClass } from '@/components/ui/button-styles'
@@ -9,12 +10,14 @@ import { ErrorState, LoadingState } from '@/components/ui/states'
 import { CapReached } from '@/features/strategy/CapReached'
 import { DeleteStrategy } from '@/features/strategy/DeleteStrategy'
 import { Progress } from '@/features/strategy/Progress'
-import { strategyErrorCode, strategyErrorText, useStrategy, useStrategyAction } from '@/features/strategy/queries'
+import { isOwnId, strategyErrorCode, strategyErrorText, useStrategy, useStrategyAction } from '@/features/strategy/queries'
 import { Questions } from '@/features/strategy/Questions'
 import { StrategyDocument } from '@/features/strategy/StrategyDocument'
 import { lastStrategy } from '@/features/strategy/storage'
+import { StrategyReview } from '@/features/strategy/StrategyReview'
+import { Reading } from '@/features/onboarding/OnboardingReview'
 import type { StrategyAnswers, StrategyView } from '@/features/strategy/types'
-import { cn } from '@/lib/utils'
+import { cn, hostOf } from '@/lib/utils'
 
 interface StartState {
   goal?: StrategyAnswers['goal']
@@ -23,11 +26,32 @@ interface StartState {
 /** A strategy behind its private link: questions, progress, then the strategy. */
 export function StrategyPage() {
   const { token = '' } = useParams()
+  const { session, loading } = useAuth()
   // Keyed, so opening another link never shows state from the previous one.
   return (
-    <PublicShell>
-      <StrategyByToken key={token} token={token} />
+    <PublicShell actions={session && (
+      <nav aria-label="Main" className="flex gap-1">
+        <Link to="/strategies" className={buttonClass({ variant: 'ghost', size: 'sm' })}>
+          My strategies
+        </Link>
+        <Link to="/" className={buttonClass({ variant: 'ghost', size: 'sm' })}>
+          Calendar
+        </Link>
+      </nav>
+    )}>
+      {loading ? <LoadingState className="py-20" /> : isOwnId(token) && !session ? <LogIn /> : <StrategyByToken key={token} token={token} />}
     </PublicShell>
+  )
+}
+
+function LogIn() {
+  return (
+    <Message title="Log in to open this strategy.">
+      <p className="mt-3 text-body">This address only works for its owner.</p>
+      <Link to="/login" className={buttonClass({ size: 'lg', className: 'mt-6' })}>
+        Log in
+      </Link>
+    </Message>
   )
 }
 
@@ -100,6 +124,18 @@ function Unfinished({ token, view, goal, offline }: { token: string; view: Strat
   }
   if (view.state === 'questions') return <Questions token={token} view={view} goal={goal} />
   if (view.state === 'failed') return <Failed token={token} view={view} />
+  if (view.state === 'review' && view.draft) return <StrategyReview token={token} view={view} understood={view.draft} />
+  if (!view.reviewed) {
+    return (
+      <Reading what={view.site_state === 'unreadable' ? 'your description' : hostOf(view.website)}>
+        {offline !== null && (
+          <Notice tone="warning" className="mx-auto mt-6 max-w-md text-left">
+            {strategyErrorText(offline)}
+          </Notice>
+        )}
+      </Reading>
+    )
+  }
   return (
     <Message title="Writing your strategy.">
       <div className="mt-6">{view.stage && <Progress stage={view.stage} fromDescription={view.site_state === 'unreadable'} />}</div>

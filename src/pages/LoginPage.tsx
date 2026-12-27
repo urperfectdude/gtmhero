@@ -8,8 +8,7 @@ import { Dialog } from '@/components/ui/dialog'
 import { FieldGroup, Input } from '@/components/ui/field'
 import { GoogleIcon } from '@/components/ui/social-icons'
 import { Notice } from '@/components/ui/notice'
-import { carriedStrategy, pendingStart } from '@/features/strategy/storage'
-import { GOALS } from '@/features/strategy/types'
+import { carriedStrategy, lastStrategy, pendingStart } from '@/features/strategy/storage'
 import { STRATEGY_OPEN } from '@/lib/links'
 import { hostOf } from '@/lib/utils'
 
@@ -36,7 +35,9 @@ export function LoginPage() {
     return () => window.removeEventListener('pageshow', reset)
   }, [])
 
-  if (session) return <Navigate to={isPasswordRecovery ? '/reset-password' : pending ? '/start' : '/'} replace />
+  // Back to the strategy they started here. With "Create my posts" the content tool comes first.
+  const home = STRATEGY_OPEN && !fromStrategy && lastStrategy.get() ? '/strategies' : '/'
+  if (session) return <Navigate to={isPasswordRecovery ? '/reset-password' : pending ? '/start' : home} replace />
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
@@ -94,7 +95,7 @@ export function LoginPage() {
               {pending.goal && (
                 <div className="mt-1 flex gap-3">
                   <dt className="w-16 shrink-0 text-muted">Goal</dt>
-                  <dd>{GOALS.find((g) => g.id === pending.goal)!.label}</dd>
+                  <dd className="min-w-0 break-words">{pending.goal}</dd>
                 </div>
               )}
             </dl>

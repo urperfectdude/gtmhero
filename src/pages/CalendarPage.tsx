@@ -5,16 +5,15 @@ import type { CalendarItem } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Notice } from '@/components/ui/notice'
-import { OpenAIKeyGateBanner } from '@/components/ui/openai-key-gate-banner'
 import { PageHeader } from '@/components/ui/page-header'
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/states'
-import { Tooltip } from '@/components/ui/tooltip'
 import { useCalendar, useItems, useScheduledAtEditedIds } from '@/features/calendar/queries'
 import { MonthWizard } from '@/features/calendar/MonthWizard'
 import { MonthAgenda } from '@/features/calendar/MonthAgenda'
 import { MonthGrid } from '@/features/calendar/MonthGrid'
 import { TrackingHeader } from '@/features/calendar/TrackingHeader'
 import { ItemDrawer } from '@/features/calendar/ItemDrawer'
+import { OpenAIKeyDialog } from '@/features/settings/OpenAIKeyDialog'
 import { useOpenAIKeyStatus } from '@/features/settings/queries'
 import { latestJobsByItem, useGenerationJobs, useGenerationJobsSync } from '@/features/calendar/jobQueries'
 
@@ -23,6 +22,7 @@ const NO_EDITED_IDS = new Set<string>()
 export function CalendarPage() {
   const [monthDate, setMonthDate] = useState(() => startOfMonth(new Date()))
   const [wizardOpen, setWizardOpen] = useState(false)
+  const [keyOpen, setKeyOpen] = useState(false)
   const [selected, setSelected] = useState<CalendarItem | null>(null)
   const [creating, setCreating] = useState<{ date: string } | null>(null)
 
@@ -55,17 +55,10 @@ export function CalendarPage() {
 
   const showMonth = hasPlan || hasItems
   const planButton = (
-    <Button onClick={() => setWizardOpen(true)} variant={hasPlan ? 'secondary' : 'primary'} disabled={noKey}>
+    <Button onClick={() => (noKey ? setKeyOpen(true) : setWizardOpen(true))} variant={hasPlan ? 'secondary' : 'primary'}>
       {hasPlan ? <RefreshCw className="size-4" /> : <CalendarPlus className="size-4" />}
       {hasPlan ? 'Regenerate month' : 'Plan this month'}
     </Button>
-  )
-  const gatedPlanButton = noKey ? (
-    <Tooltip label="Add your OpenAI API key in Settings first" align={showMonth ? 'end' : 'center'}>
-      {planButton}
-    </Tooltip>
-  ) : (
-    planButton
   )
 
   const monthProps = {
@@ -101,13 +94,12 @@ export function CalendarPage() {
                 Add item
               </Button>
               {/* The empty month below has its own, single, plan button. */}
-              {showMonth && gatedPlanButton}
+              {showMonth && planButton}
             </>
           )
         }
       />
 
-      {loaded && showMonth && noKey && <OpenAIKeyGateBanner />}
       {refreshFailed && (
         <Notice
           tone="warning"
@@ -165,8 +157,8 @@ export function CalendarPage() {
           title={`No plan for ${format(monthDate, 'MMMM')} yet`}
           action={
             <>
-              {gatedPlanButton}
-              {noKey && <OpenAIKeyGateBanner className="text-left" />}
+              {planButton}
+              {noKey && <p className="text-sm text-body">You will connect your own OpenAI account first. OpenAI bills you directly.</p>}
             </>
           }
         >
@@ -175,6 +167,14 @@ export function CalendarPage() {
         </EmptyState>
       )}
 
+      <OpenAIKeyDialog
+        open={keyOpen}
+        onClose={() => setKeyOpen(false)}
+        onSaved={() => {
+          setKeyOpen(false)
+          setWizardOpen(true)
+        }}
+      />
       <MonthWizard
         month={month}
         calendar={calendar.data ?? null}

@@ -124,7 +124,10 @@ own process with its own env file, because it holds **your** OpenAI key, which p
 4. Set the repo variable `VITE_STRATEGY_URL` and redeploy the site.
 
 Locally: put `GTM_STRATEGY_OPENAI_KEY` and `GTM_HASH_SECRET` in `worker/.env.local`, then `npm run strategy`.
-Limits and an off switch are in the `gtm_settings` table.
+Limits and an off switch are in the `gtm_settings` table. `search_report` there switches off only the AI search report, which
+adds about five paid web searches to each strategy (`gtm_daily.searches` counts them).
+`research` switches off the live comparison of tools, alternatives and places, which asks six more questions with web search.
+`chat_limit` is the number of plan chat messages per strategy (20, one AI call each, 0 switches the chat off).
 
 ## Local development
 

@@ -7,7 +7,7 @@ export function isNoOpenAIKeyError(err: unknown): boolean {
 }
 
 /** Shared save-openai-key error copy — used by both the Settings page and the
- * onboarding wizard's key step so the wording never drifts between them. */
+ * OpenAI key dialog so the wording never drifts between them. */
 export function keyErrorMessage(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.code === 'invalid_key') {

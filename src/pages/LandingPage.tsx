@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
-import { ArrowRight, Check, Plus } from 'lucide-react'
+import { Check, Plus } from 'lucide-react'
 import { useAuth } from '@/auth/AuthProvider'
 import { Button } from '@/components/ui/button'
-import { buttonClass } from '@/components/ui/button-styles'
 import { Logo } from '@/components/ui/logo'
+import { HeroCells } from '@/features/landing/HeroCells'
 import { BookCallLink } from '@/features/landing/BookCallLink'
 import { ReviewNote } from '@/features/landing/Samples'
 import { Showcase } from '@/features/landing/Showcase'
 import { StartForm } from '@/features/strategy/StartForm'
-import { lastStrategy } from '@/features/strategy/storage'
 import { START_LABEL, STRATEGY_OPEN } from '@/lib/links'
 import { cn, delay, goToSection } from '@/lib/utils'
 
@@ -22,10 +21,10 @@ const NAV = [
 
 const STEPS = STRATEGY_OPEN ? [
   { title: 'Enter your website.', body: 'gtmhero reads it and learns what you sell and who you serve.' },
-  { title: 'Get your strategy.', body: 'Tell us your goal, create a free account and get a 90-day plan, with your first week laid out task by task.' },
+  { title: 'Get your strategy.', body: 'Create a free account, check your details and get the tools to use, a 90-day plan and your first week laid out.' },
   { title: 'Create your content.', body: 'Plan the month and make the graphics in the same place.' },
 ] : [
-  { title: 'Enter your website.', body: 'Pick a goal, create a free account and add your OpenAI key. gtmhero works out what you sell and who you serve.' },
+  { title: 'Enter your website.', body: 'Say what you want to achieve, create a free account and tell us what you sell and who you serve.' },
   { title: 'Plan your month.', body: 'Choose how often you want to post, and get a month of ideas.' },
   { title: 'Make your posts.', body: 'Approve a wireframe, get the finished graphic and download it.' },
 ]
@@ -42,8 +41,16 @@ const QUESTIONS: { q: string; a: React.ReactNode }[] = [
     a: 'Yes. You need a free account, but no card and no API key. We limit how many we write each day.',
   },
   {
+    q: 'How do you choose the tools you suggest?',
+    a: 'We search the web for each job in your plan and compare two or three tools by what they are best for, price, free plan and limits. If you have not told us a budget, a tool with a free plan comes first. Prices change, so check them before you pay.',
+  },
+  {
+    q: 'What is the AI search report?',
+    a: "Part of your free strategy. We ask OpenAI, with web search, five questions your buyers might ask. You see whether it names you, who it names instead, which pages it relies on and what to fix. It is one check on one day, and nobody can promise that AI will recommend you.",
+  },
+  {
     q: 'What do I need for the content tool?',
-    a: 'An account and your own OpenAI key. OpenAI bills you directly for what you create.',
+    a: 'An account and your own OpenAI key. We ask for the key when you create your first posts. OpenAI bills you directly.',
   },
   {
     q: 'Does gtmhero post for me?',
@@ -72,7 +79,7 @@ const QUESTIONS: { q: string; a: React.ReactNode }[] = [
 ]
 
 /** Questions about the free strategy, shown only while it is offered. */
-const STRATEGY_QUESTIONS = ['Is the free strategy really free?', 'What do you do with my website and answers?']
+const STRATEGY_QUESTIONS = ['Is the free strategy really free?', 'How do you choose the tools you suggest?', 'What is the AI search report?', 'What do you do with my website and answers?']
 const SHOWN_QUESTIONS = STRATEGY_OPEN ? QUESTIONS : QUESTIONS.filter(({ q }) => !STRATEGY_QUESTIONS.includes(q))
 
 const START_FORM = 'start-form'
@@ -110,7 +117,6 @@ function Reveal({ children, wait = 0 }: { children: React.ReactNode; wait?: numb
 
 export function LandingPage() {
   const { session } = useAuth()
-  const [previous] = useState(() => lastStrategy.get())
 
   function goToStart() {
     const form = document.getElementById(START_FORM)
@@ -149,28 +155,26 @@ export function LandingPage() {
       </header>
 
       <main>
-        <section className="mx-auto max-w-4xl px-4 pt-14 pb-20 text-center sm:pt-24 lg:pb-28">
-          <p className="animate-rise text-sm text-balance text-body sm:text-base">The AI go-to-market platform</p>
-          <h1 className="type-display mt-5 animate-rise" style={delay(80)}>
-            <span className="inline-block text-balance">Great products don't win.</span> <span className="inline-block text-balance">Distributed ones do.</span>
-          </h1>
-          <p className="mx-auto mt-6 max-w-xl animate-rise text-base text-pretty text-body sm:text-lg" style={delay(160)}>
-            {STRATEGY_OPEN
-              ? 'Enter your website. Get your go-to-market strategy, a month of content and the graphics to go with it. Your strategy is free.'
-              : 'Enter your website. gtmhero learns your business, plans a month of content around your goal and turns every idea into a finished graphic.'}
-          </p>
-          <div className="mx-auto mt-10 max-w-2xl animate-rise" style={delay(240)}>
-            <StartForm id={START_FORM} />
+        {/* pointer-events: the empty space beside the text belongs to the cells behind it. */}
+        <section className="relative isolate">
+          <HeroCells />
+          <div className="pointer-events-none mx-auto max-w-4xl px-4 pt-14 pb-20 text-center *:pointer-events-auto sm:pt-24 lg:pb-28">
+            <p className="animate-rise text-sm text-balance text-body sm:text-base">The AI go-to-market platform</p>
+            <h1 className="type-display mt-5 animate-rise" style={delay(80)}>
+              <span className="inline-block text-balance">Great products don't win.</span> <span className="inline-block text-balance">Distributed ones do.</span>
+            </h1>
+            <p className="mx-auto mt-6 max-w-xl animate-rise text-base text-balance text-body sm:text-lg" style={delay(160)}>
+              {STRATEGY_OPEN
+                ? 'Enter your website. Get your go-to-market strategy, a month of content and the graphics to go with it. Your strategy is free.'
+                : 'Enter your website. gtmhero learns your business, plans a month of content around your goal and turns every idea into a finished graphic.'}
+            </p>
+            <div className="mx-auto mt-10 max-w-2xl animate-rise" style={delay(240)}>
+              <StartForm id={START_FORM} centered />
+            </div>
+            <p className="mt-6 flex animate-rise flex-wrap items-center justify-center gap-x-2 text-sm text-body" style={delay(320)}>
+              Rather have experts run it? <BookCallLink variant="link" size="md" />
+            </p>
           </div>
-          <p className="mt-6 flex animate-rise flex-wrap items-center justify-center gap-x-2 text-sm text-body" style={delay(320)}>
-            Rather have experts run it? <BookCallLink variant="link" size="md" />
-          </p>
-          {STRATEGY_OPEN && previous && (
-            <Link to={`/strategy/${previous}`} className={buttonClass({ variant: 'link', className: 'mt-3' })}>
-              Continue your strategy
-              <ArrowRight className="nudge size-3.5" aria-hidden="true" />
-            </Link>
-          )}
         </section>
 
         <section className={SECTION}>

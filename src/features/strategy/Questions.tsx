@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { Choice } from '@/components/ui/choice'
 import { FieldGroup, Input, Textarea } from '@/components/ui/field'
 import { Notice } from '@/components/ui/notice'
 import { LoadingState } from '@/components/ui/states'
@@ -12,40 +11,15 @@ import { CapReached } from './CapReached'
 import { answersKey } from './storage'
 import {
   DESCRIPTION_MAX,
-  GOALS,
+  goalText,
   type StrategyAnswers,
   type StrategyView,
 } from './types'
+import { GoalField } from './GoalField'
 
 const MIN_DESCRIPTION = 40
 
-/** undefined: not touched yet. null: "Not sure". */
 type Draft = { [K in keyof StrategyAnswers]?: StrategyAnswers[K] }
-
-function Options<T extends string>({
-  label,
-  options,
-  value,
-  onChange,
-}: {
-  label: string
-  options: readonly { id: T; label: string }[]
-  value: T | null | undefined
-  onChange: (value: T | null) => void
-}) {
-  return (
-    <div role="group" aria-label={label} className="flex flex-wrap gap-2">
-      {options.map((o) => (
-        <Choice key={o.id} selected={value === o.id} onClick={() => onChange(o.id)} className="px-4 py-1.5 text-sm">
-          {o.label}
-        </Choice>
-      ))}
-      <Choice selected={value === null} onClick={() => onChange(null)} className="px-4 py-1.5 text-sm">
-        Not sure
-      </Choice>
-    </div>
-  )
-}
 
 /** The one question, for a strategy opened before it was answered, and the way out when a site cannot be read. */
 export function Questions({ token, view, goal }: { token: string; view: StrategyView; goal?: StrategyAnswers['goal'] }) {
@@ -54,7 +28,10 @@ export function Questions({ token, view, goal }: { token: string; view: Strategy
     if (view.answers) return view.answers
     try {
       const stored = sessionStorage.getItem(draftKey)
-      if (stored) return JSON.parse(stored) as Draft
+      if (stored) {
+        const saved = JSON.parse(stored) as Draft
+        return { ...saved, goal: goalText(saved.goal) }
+      }
     } catch {
       // no storage, or not ours
     }
@@ -91,7 +68,7 @@ export function Questions({ token, view, goal }: { token: string; view: Strategy
       return
     }
     const answers: StrategyAnswers = {
-      goal: draft.goal ?? null,
+      goal: goalText(draft.goal),
       customers: draft.customers ?? null,
       hours: draft.hours ?? null,
       budget: draft.budget ?? null,
@@ -178,7 +155,7 @@ export function Questions({ token, view, goal }: { token: string; view: Strategy
         )}
 
         {!answered && (
-          <Options label="What do you want to achieve?" options={GOALS} value={draft.goal} onChange={(goal) => set({ goal })} />
+          <GoalField value={draft.goal ?? ''} onChange={(goal) => set({ goal })} hint="Not sure yet? Leave it empty." />
         )}
 
         <div className="border-t border-line pt-6">
@@ -188,7 +165,7 @@ export function Questions({ token, view, goal }: { token: string; view: Strategy
             </Notice>
           )}
           <Button type="submit" size="lg" loading={answer.isPending} className="max-sm:w-full">
-            {answered ? 'Continue' : 'Write my strategy'}
+            Continue
           </Button>
           <p className="mt-3 text-sm text-body">
             Your site's text and your answers are sent to OpenAI to write this. See our{' '}

@@ -5,8 +5,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 gtmhero — AI content calendar. New users are hard-gated into a mandatory onboarding wizard
-(no exit) until they add a validated OpenAI API key and approve a business context v1 —
-optionally AI-drafted from their website via a server-side crawl, or filled in manually. User sets
+(no exit) until they approve a business context v1 —
+filled in manually, or carried over from the free GTM strategy. User sets
 a monthly goal/frequency/themes; OpenAI generates the month's posts; each post goes through an
 **ASCII wireframe approval stage** before the best available `gpt-image` model renders downloadable graphics. v1 is
 download-only (social publishing icons are disabled with "coming soon" tooltips; video format is
@@ -15,7 +15,7 @@ download-only (social publishing icons are disabled with "coming soon" tooltips;
 Fixed stack decisions (do not substitute): **OpenAI** for all AI calls, **Supabase** for
 DB/Auth/Storage/Edge Functions, **GitHub** Pages + Actions for hosting/CI. OpenAI is
 **bring-your-own-key (BYOK)**: gtmhero holds no shared/project-wide OpenAI credential — every
-user adds their own key (Settings page or the mandatory onboarding step), stored in Supabase
+user adds their own key (asked for when they first create content, or on the Settings page), stored in Supabase
 Vault, and every AI-calling Edge Function resolves and bills against the caller's own key.
 
 **Approved stack exception (generation-job-queue):** one long-running process lives outside
@@ -127,15 +127,19 @@ Onboarding gate: `AppLayout` calls `useCurrentContextVersionId()`
 route) whenever a signed-in user has no `business_contexts.current_version_id`; `OnboardingPage`
 does the reverse redirect once a version exists. Both treat the query's loading/error states
 explicitly (loading spinner, retry screen) rather than falling through to the wrong page or
-gate — never let this check fail open. The wizard (`OnboardingWizard.tsx`) is four steps —
-Basics → **OpenAI key** (new, mandatory, blocks Continue until `useOpenAIKeyStatus().hasKey`) →
-Analyze → Review & approve — and holds its draft in local React state only (nothing persisted
-pre-approval); it can optionally call the `extract-website` Edge Function to crawl the user's site
-(SSRF-guarded, static HTML only, homepage + up to 5 same-domain pages) and draft a `ContextContent`
-via `chatJSON`; approval saves through the existing `update-context` function with
-`source: 'user_edit'` — no dedicated onboarding source or table. Existing users who onboarded
-before BYOK shipped are never sent back through onboarding for the key step; they're gated
-reactively wherever they next trigger an AI call (see `<OpenAIKeyGateBanner/>` above).
+gate — never let this check fail open. Onboarding is one review
+page (`OnboardingReview.tsx`): the website is mandatory and everything else is filled in from the
+free GTM strategy (`toContext.ts`) or from `extract-website`; logo, company name and About are on top,
+six more fields are under More details. For a new free strategy the same page comes first
+(`StrategyReview.tsx`, state `review`): nothing is written until it is approved. Without a website, `StartForm` asks for it. `extract-website` crawls
+the site (SSRF-guarded, static HTML only, homepage + up to 5 same-domain pages); with the user's key
+AI drafts a `ContextContent` via `chatJSON`, without one it returns only what the site states in its
+own tags plus logo and colours. The draft lives in React state only until approval, which saves
+through `update-context` with `source: 'user_edit'`. The key is asked for
+in `OpenAIKeyDialog` (`src/features/settings/`) when the user plans a month, or from
+`<OpenAIKeyGateBanner/>` wherever an AI call has no key. Saving a profile (`update-context`) works
+without a key: the change summary then just names the changed fields. Reading the website later is on
+the Business context page.
 
 Key frontend locations: pages in `src/pages/` (including `OnboardingPage.tsx`, `SettingsPage.tsx`),
 calendar feature (grid, wizard, drawer, generation panel, TanStack Query hooks) in

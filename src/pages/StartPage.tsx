@@ -45,8 +45,9 @@ function Starting({ pending }: { pending: PendingStart }) {
   })
 
   async function leave(to: string) {
+    if (to === '/onboarding') monthGoal.set(pending.goal)
     await clearPending(session)
-    navigate(to, { replace: true, state: { goal: pending.goal } })
+    navigate(to, { replace: true, state: { goal: pending.goal, website: pending.website } })
   }
 
   const done = start.isSuccess
@@ -76,7 +77,7 @@ function Starting({ pending }: { pending: PendingStart }) {
         <Button type="button" variant="link" onClick={() => navigate('/strategy')}>
           Change my website
         </Button>
-        <Button type="button" variant="link" onClick={() => void leave('/')}>
+        <Button type="button" variant="link" onClick={() => void leave('/onboarding')}>
           Continue without it
         </Button>
       </div>

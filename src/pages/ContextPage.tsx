@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { History, Sparkles, Upload } from 'lucide-react'
+import { Globe, History, Sparkles, Upload } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { invokeFunction } from '@/lib/api'
-import { useCurrentContextVersionId } from '@/features/onboarding/queries'
+import { useCurrentContextVersionId, useExtractWebsite } from '@/features/onboarding/queries'
 import { CONTEXT_FIELD_GROUPS } from '@/features/onboarding/contextFields'
+import { normalizeUrl } from '@/lib/utils'
 import { EMPTY_CONTEXT, type ContextContent, type ContextVersion } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -16,6 +17,7 @@ import { PageHeader } from '@/components/ui/page-header'
 import { ErrorState, LoadingState } from '@/components/ui/states'
 import { OpenAIKeyGateBanner } from '@/components/ui/openai-key-gate-banner'
 import { isNoOpenAIKeyError } from '@/lib/aiGate'
+import { useOpenAIKeyStatus } from '@/features/settings/queries'
 import { CsvUploader } from '@/features/csv-import/CsvUploader'
 import { CsvSuggestionReview } from '@/features/csv-import/CsvSuggestionReview'
 import { CsvUploadsList } from '@/features/csv-import/CsvUploadsList'
@@ -79,6 +81,29 @@ export function ContextPage() {
       if (!isNoOpenAIKeyError(err)) setFeedback({ tone: 'danger', text: err.message })
     },
   })
+
+  const extract = useExtractWebsite()
+  // Without a key the site is read without AI, which is not what this button offers.
+  const noKey = useOpenAIKeyStatus().data?.hasKey === false
+  const [askKey, setAskKey] = useState(false)
+  const websiteUrl = normalizeUrl(form.website_url ?? '')
+
+  /** Fills only what is still empty when the answer arrives. Nothing is saved until the user saves. */
+  function readWebsite() {
+    if (!websiteUrl) return
+    setAskKey(noKey)
+    if (noKey) return
+    extract.mutate({ url: websiteUrl }, {
+      onSuccess: ({ draft }) => {
+        setForm((f) => {
+          const isEmpty = (v: unknown) => !v || (typeof v === 'string' ? !v.trim() : Array.isArray(v) && !v.length)
+          const found = Object.entries(draft).filter(([k, v]) => !isEmpty(v) && isEmpty(f[k as keyof ContextContent]))
+          return { ...f, ...Object.fromEntries(found) }
+        })
+        setFeedback({ tone: 'success', text: 'We filled in your empty fields from your website. Check them, then save.' })
+      },
+    })
+  }
 
   function restore(version: ContextVersion) {
     setForm({ ...EMPTY_CONTEXT, ...version.content })
@@ -257,6 +282,23 @@ export function ContextPage() {
           </Card>
 
           <BrandAssetsPanel />
+
+          <Card title="Read my website" icon={Globe}>
+            <p className="mb-4 text-sm text-body">
+              AI reads your website and fills in the empty fields. What you wrote stays. It uses your OpenAI account and can take 40
+              seconds.
+            </p>
+            <Button variant="secondary" onClick={readWebsite} loading={extract.isPending} disabled={!versions.data || !websiteUrl}>
+              {extract.isPending ? 'Reading…' : 'Read my website'}
+            </Button>
+            {versions.data && !websiteUrl && <p className="mt-2 text-sm text-body">Add your website address to the form first.</p>}
+            {askKey && <OpenAIKeyGateBanner className="mt-3" />}
+            {extract.isError && (
+              <Notice tone="danger" className="mt-3">
+                {extract.error.message}
+              </Notice>
+            )}
+          </Card>
 
           <Card title="Import past content (CSV)">
             <p className="mb-4 text-sm text-body">

@@ -13,6 +13,7 @@ import { STRATEGY_OPEN } from '@/lib/links'
 import { cn } from '@/lib/utils'
 
 const navItems = [
+  ...(STRATEGY_OPEN ? [{ to: '/strategies', label: 'Strategy' }] : []),
   { to: '/', label: 'Calendar' },
   { to: '/context', label: 'Business Context' },
   { to: '/settings', label: 'Settings' },

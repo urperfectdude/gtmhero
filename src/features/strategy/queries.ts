@@ -1,15 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '@/lib/api'
 import { supabase } from '@/lib/supabase'
-import { forgetStrategy, type PendingStart } from './storage'
-import type { StrategyAnswers, StrategyView } from './types'
+import { useAuth } from '@/auth/AuthProvider'
+import { forgetStrategy, lastStrategy, type PendingStart } from './storage'
+import type { StrategyAnswers, StrategySummary, StrategyView } from './types'
 
 /** The strategy service on the droplet (worker/strategy), not a Supabase Edge Function. */
 const STRATEGY_URL = import.meta.env.VITE_STRATEGY_URL || 'http://127.0.0.1:8790/strategy'
 
+/** Their own strategy, opened from the list by its id instead of by the private link. */
+export const isOwnId = (token: string) => token.length === 36
+
 export async function callStrategy<T = StrategyView>(token: string, action: string, input: Record<string, unknown> = {}): Promise<T> {
-  // Only starting needs an account. After that the private link is the key.
-  const session = action === 'start' ? (await supabase.auth.getSession()).data.session : null
+  // The private link is a key by itself. Starting, the list and opening one by its id need the account.
+  const session = action === 'start' || action === 'mine' || isOwnId(token) ? (await supabase.auth.getSession()).data.session : null
   const res = await fetch(STRATEGY_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(session ? { Authorization: `Bearer ${session.access_token}` } : {}) },
@@ -45,18 +49,19 @@ export function useStrategy(token: string | null) {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-async function act(token: string, action: string, input: Record<string, unknown>) {
+async function act(token: string, action: string, input: Record<string, unknown>, retries = 2): Promise<StrategyView> {
   try {
     return await callStrategy(token, action, input)
   } catch (err) {
-    // The server ignores answers in the first 4 seconds (bots). A quick person just waits a moment.
-    if (strategyErrorCode(err) !== 'too_fast') throw err
+    // The server ignores answers in the first 4 seconds (bots). A quick person just waits a moment. Twice,
+    // because the server's clocks can differ a little.
+    if (strategyErrorCode(err) !== 'too_fast' || !retries) throw err
     await sleep(4000)
-    return await callStrategy(token, action, input)
+    return await act(token, action, input, retries - 1)
   }
 }
 
-/** Starts writing from a website and a goal. Safe to repeat: each step is skipped once it is done. */
+/** Starts reading a website, with the goal. Writing waits for the review. Safe to repeat: each step is skipped once it is done. */
 export async function startStrategy({ token, website, goal }: PendingStart) {
   await callStrategy(token!, 'start', { website })
   const view = await callStrategy(token!, 'get')
@@ -88,5 +93,27 @@ export function useDeleteStrategy(token: string) {
       forgetStrategy(token)
       return queryClient.resetQueries({ queryKey: ['strategy', token] })
     },
+  })
+}
+
+/** The member's strategies, newest first, on any device. */
+export function useMyStrategies() {
+  const { session } = useAuth()
+  return useQuery({
+    queryKey: ['my-strategies', session?.user.id],
+    enabled: !!session,
+    // One started in this browser before strategies belonged to accounts joins the list.
+    queryFn: () => callStrategy<StrategySummary[]>(lastStrategy.get() ?? '', 'mine'),
+    staleTime: 0,
+  })
+}
+
+/** One message to the plan chat. The answer comes with the plan as it is now. */
+export function usePlanChat(token: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { message: string; turns: { you: string; ai: string }[] }) => callStrategy<{ reply: string; view: StrategyView }>(token, 'chat', input),
+    onSuccess: ({ view }) => queryClient.setQueryData(['strategy', token], view),
+    onError: () => void queryClient.invalidateQueries({ queryKey: ['strategy', token] }),
   })
 }

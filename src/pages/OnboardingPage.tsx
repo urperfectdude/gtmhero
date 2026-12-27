@@ -1,24 +1,26 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Navigate, useNavigate } from 'react-router-dom'
+import { Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from '@/auth/AuthProvider'
 import { Button } from '@/components/ui/button'
+import { Notice } from '@/components/ui/notice'
 import { ErrorState, LoadingState } from '@/components/ui/states'
 import { useCurrentContextVersionId } from '@/features/onboarding/queries'
-import { OnboardingWizard } from '@/features/onboarding/OnboardingWizard'
+import { OnboardingReview } from '@/features/onboarding/OnboardingReview'
+import { OnboardingShell } from '@/features/onboarding/OnboardingShell'
+import { StartForm } from '@/features/strategy/StartForm'
 import { strategyErrorCode, useStrategy } from '@/features/strategy/queries'
 import { clearPending, pendingFor } from '@/features/strategy/pending'
-import { carriedStrategy, monthGoal } from '@/features/strategy/storage'
+import { carriedStrategy, lastStrategy, monthGoal } from '@/features/strategy/storage'
 import { STRATEGY_OPEN } from '@/lib/links'
 import { toContext } from '@/features/strategy/toContext'
 
 /**
- * Route guard shell around the onboarding wizard. Lives outside AppLayout so
+ * Route guard shell around onboarding. Lives outside AppLayout so
  * the mandatory-onboarding gate there doesn't apply to it.
  */
 export function OnboardingPage() {
   const { session, loading } = useAuth()
   const contextVersion = useCurrentContextVersionId()
-  const navigate = useNavigate()
 
   // isPending, not isLoading: offline, the query is paused, which is neither loading nor failed.
   if (loading || (session && contextVersion.isPending)) return <LoadingState fullScreen />
@@ -45,59 +47,89 @@ export function OnboardingPage() {
     <Onboarding
       email={session.user.email ?? ''}
       website={pending?.website}
-      onDone={async () => {
-        if (pending) {
-          monthGoal.set(pending.goal)
-          await clearPending(session)
-        }
-        navigate('/', { replace: true })
+      // The saved profile sends them on (see above). Navigating again later would pull them back from
+      // a page they have opened since.
+      goal={pending?.goal ?? monthGoal.get()}
+      onDone={(goal) => {
+        monthGoal.set(goal)
+        if (pending) void clearPending(session)
       }}
     />
   )
 }
 
-const EXPIRED = "Your strategy has expired or was deleted. Let's set up from scratch."
+const EXPIRED = 'Your strategy has expired or was deleted. Enter your website to start again.'
 
-/** The wizard, prefilled when the user came here from a free GTM strategy. */
-function Onboarding({ email, website, onDone }: { email: string; website?: string; onDone: () => void }) {
-  const [token, setToken] = useState(() => carriedStrategy.get())
+/** One review page, filled in from the free GTM strategy or from the website. The website is the only
+ * thing asked for. */
+function Onboarding({ email, website: entered, goal, onDone }: { email: string; website?: string; goal: string; onDone: (goal: string) => void }) {
+  const location = useLocation()
+  // "Continue without it" on the start page brings the website along.
+  const website = entered ?? (location.state as { website?: string } | null)?.website
+  const [carriedToken] = useState(() => carriedStrategy.get())
+  // A strategy made in this browser fills in the review even when they came here another way.
+  const [token, setToken] = useState(() => carriedToken ?? (website ? null : lastStrategy.get()))
   const strategy = useStrategy(token)
   const view = strategy.data
-  const gone = !!token && (strategyErrorCode(strategy.error) === 'not_available' || (!!view && !view.result))
   const carried = useMemo(() => (view?.result ? toContext({ ...view, result: view.result }) : undefined), [view])
+  const wanted = !!token && token === carriedToken
+  const gone = !!token && (strategyErrorCode(strategy.error) === 'not_available' || (!!view && !view.result && view.state !== 'review' && view.state !== 'writing'))
 
   useEffect(() => {
     if (gone) carriedStrategy.set(null)
   }, [gone])
 
-  function forget() {
-    carriedStrategy.set(null)
-    setToken(null)
-  }
-
+  // Still being written, or waiting for this very review.
+  if (token && (view?.state === 'writing' || view?.state === 'review')) return <Navigate to={`/strategy/${token}`} replace />
   if (token && !gone && !carried) {
     if (!strategy.isError && strategy.fetchStatus !== 'paused') return <LoadingState fullScreen label="Loading your strategy…" />
+    // One they did not ask for is only a help, so it never stands in the way.
+    if (wanted) {
+      return (
+        <div className="flex min-h-dvh flex-col items-center justify-center p-6">
+          <ErrorState title="We couldn't load your strategy." onRetry={() => strategy.refetch()} retrying={strategy.isFetching} />
+          <Button
+            type="button"
+            variant="link"
+            onClick={() => {
+              carriedStrategy.set(null)
+              setToken(null)
+            }}
+          >
+            Continue without it
+          </Button>
+        </div>
+      )
+    }
+  }
+
+  const prefilled = token ? carried : undefined
+  if (!prefilled && !website) {
     return (
-      <div className="flex min-h-dvh flex-col items-center justify-center p-6">
-        <ErrorState title="We couldn't load your strategy." onRetry={() => strategy.refetch()} retrying={strategy.isFetching} />
-        <Button type="button" variant="link" onClick={forget}>
-          Continue without it
-        </Button>
-      </div>
+      <OnboardingShell email={email}>
+        {gone && wanted && (
+          <Notice tone="info" className="mb-6">
+            {EXPIRED}
+          </Notice>
+        )}
+        <h1 className="type-h1 text-balance">What is your website?</h1>
+        <p className="mt-2 mb-6 text-body">We read it and fill in your business details. You only check them.</p>
+        <StartForm />
+      </OnboardingShell>
     )
   }
   return (
-    <OnboardingWizard
-      key={token && carried ? 'strategy' : 'scratch'}
-      email={email}
-      website={website}
-      strategy={token ? carried : undefined}
-      notice={gone ? EXPIRED : undefined}
-      onStartWithout={forget}
-      onDone={() => {
-        carriedStrategy.set(null)
-        onDone()
-      }}
-    />
+    <OnboardingShell email={email}>
+      <OnboardingReview
+        key={prefilled ? 'strategy' : 'website'}
+        website={website}
+        strategy={prefilled}
+        goal={(prefilled && view?.answers?.goal) || goal}
+        onDone={(goal) => {
+          carriedStrategy.set(null)
+          onDone(goal)
+        }}
+      />
+    </OnboardingShell>
   )
 }

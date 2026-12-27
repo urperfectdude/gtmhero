@@ -5,7 +5,7 @@
 // Control endpoints (local only):
 //   POST /__fail  {"status": 429|500|401|400, "body": "...", "count": n}  fail the next n AI calls
 //   POST /__delay {"ms": n, "chat_ms": n}                              image / chat delay (default 3000 / 300)
-//   POST /__gtm   {"mode": "ok"|"lies"|"broken"|"empty"|"refuse"}        answers for the free strategy prompts
+//   POST /__gtm   {"mode": "ok"|"lies"|"broken"|"empty"|"refuse"|"nosearch"}        answers for the free strategy prompts
 //   GET  /__log                                                         calls with start/end + key last four
 //   POST /__reset                                                       clear failures, delay and log
 const PORT = Number(Deno.env.get('STUB_PORT') ?? 8787)
@@ -172,8 +172,41 @@ function gtm(task: string, user: string) {
       specifics: [fact(0, 8)],
     }
   }
+  if (task === 'review how easily') {
+    const page = user.match(/<site_page number="1">\n([\s\S]*?)\n<\/site_page>/)?.[1] ?? ''
+    const quote = page.split('\n').sort((a, b) => b.length - a.length)[0].split(' ').slice(0, 10).join(' ')
+    const fix = (n: number) => ({ page: 1, quote: lies ? 'words that are nowhere on the page at all' : quote, problem: `Stub problem ${n}.`, change: `Stub change ${n}.`, wording: `Stub wording ${n} for [your city].` })
+    return { strengths: ['The product is named early.'], fixes: [fix(1), fix(2), fix(3)], answered: [{ question: 1, page: 1, quote }, { question: 2, page: 1, quote: 'not on the page, so it must be dropped' }] }
+  }
+  if (task === 'advise this business') {
+    return {
+      instead: [1, 2, 3, 4, 5].map((question) => ({ question, names: ['GroomPro', 'BarkBook', 'PawBook', ...(lies ? ['Invented Rival Inc'] : [])] })),
+      win_first: { question: 2, how: 'Publish one page that answers this in the first two sentences.' },
+      topics: ['No-shows', 'Text message bookings', 'Deposits'],
+      improve: { page: 1, how: 'Say who it is for in the first sentence.' },
+      outreach: [{ candidate: 1, why: 'It compares tools like yours.', message: 'Hi [editor name], would you consider adding us? See https://evil.test/x' }, { candidate: 99, why: 'Not real.', message: 'Hi' }],
+    }
+  }
+  if (task === 'change this plan') {
+    const message = user.match(/<visitor>\n([\s\S]*?)\n<\/visitor>/)?.[1] ?? ''
+    const plan = JSON.parse(user.match(/CURRENT PLAN\n(.*)/)?.[1] ?? '{}')
+    if (lies) return { reply: 'Added it. See https://evil.test/x', changes: { drafts: [...plan.drafts, { channel: 'Email', title: 'Send this', body: 'Loved by 9,000 customers, see https://evil.test/x' }] } }
+    if (/^why/i.test(message)) return { reply: 'Because they feel the problem every day.', changes: {} }
+    if (/nothing/i.test(message)) return { reply: 'Done, I changed it.', changes: { tasks: [] } }
+    return { reply: 'I added a task to call three owners.', changes: { tasks: [...plan.tasks, { task: 'Call three owners', minutes: 45, done_when: 'You spoke to three owners', draft: null }] } }
+  }
+  if (task === 'turn web research into comparisons') {
+    const option = (name: string, website: string, free: boolean, price: string) => ({ name, website, best_for: `${name} is best for small teams`, price, free, limit: 'Few reports' })
+    const options = [option('PaidTool', 'paidtool.gtm-smoke.test', false, '$49 a month'), option('FreeTool', 'https://freetool.test', true, 'Free, then $12 a month'), ...(lies ? [option('Invented Rival Inc', 'evil.test', true, '$1')] : [])]
+    return {
+      tools: [1, 2, 3, 4].map((answer) => ({ answer, options, pick: 1, why: 'It does the most.' })),
+      rivals: [{ name: 'GroomPro', website: 'groompro.test', price: lies ? '$777 a month' : '$30 a month', strength: 'It is well known.', angle: 'Offer text reminders without a contract.' }, { name: 'PawBook', website: 'paws.gtm-smoke.test', price: '', strength: 'x', angle: 'x' }],
+      places: [{ name: 'Groomer Forum', website: 'https://groomerforum.test/start', how: 'Answer one question a day.' }, { name: 'Local Meetup', website: 'made-up-address.test', how: 'Join the next one.' }],
+    }
+  }
   if (task === 'choose the focus for the next 90 days') {
     return {
+      tool_jobs: ['Find salon owners', 'Send direct messages', 'Keep track of replies', 'Take deposits'].map((job) => ({ job, question: `Which tools are best to ${job.toLowerCase()} for a small team?` })),
       segment: {
         name: 'Stub segment: owners who still do this by hand',
         why_first: lies ? 'They waste 42% of their week. Read https://evil.test/now' : 'They feel the problem every day and can say yes on their own.',
@@ -190,6 +223,7 @@ function gtm(task: string, user: string) {
         { option: 'Trade shows', is_social: false, why: 'Too much money and time for now.', revisit_when: 'Once one show can be paid from sales' },
       ],
       pricing_test: 'Would you rather pay per month or per booking?',
+      buyer_questions: ['What is the best booking tool for a solo dog groomer?', 'How can I stop no-shows at my grooming salon?', 'Which apps let clients book a groom by text?', 'How do groomers take deposits for appointments?', 'What do small pet salons use instead of a paper diary?', 'Is PawBook good for groomers?'],
       content_pillars: ['Doing it by hand', 'Customer questions', 'Behind the product'],
     }
   }
@@ -211,11 +245,12 @@ function gtm(task: string, user: string) {
       task: t,
       minutes: Math.floor((minutes * [0.2, 0.3, 0.3, 0.2][i]) / 5) * 5,
       done_when: ['The list has 10 names', '10 messages are sent', 'You have one page of notes', 'The new message is ready'][i],
+      draft: [null, 1, null, 9][i],
     })),
     how_to: [{ channel: 'Direct messages to local owners', steps: ['Pick one owner', 'Mention something real about their business', 'Ask one question', 'Reply within a day'], checklist: ['It is about them', 'It asks one thing', 'It is under 80 words'] }],
     drafts: [
-      { channel: 'Direct messages', title: 'First message', body: 'Hi [customer name],\n\nI saw [something real about their business]. How do you handle this today?\n\n[your name]' },
-      { channel: 'Direct messages', title: 'Follow-up after three days', body: 'Hi [customer name],\n\nNo problem if now is a bad time. Is this something you deal with every week, or only now and then?\n\n[your name]' },
+      { channel: 'Direct messages', title: 'Send a first message', body: 'Hi [customer name],\n\nI saw [something real about their business]. How do you handle this today?\n\n[your name]' },
+      { channel: 'Direct messages', title: 'Follow up after three days', body: 'Hi [customer name],\n\nNo problem if now is a bad time. Is this something you deal with every week, or only now and then?\n\n[your name]' },
     ],
   }
 }
@@ -226,7 +261,7 @@ async function chat(req: Request) {
   const user: string = body.messages?.[1]?.content ?? ''
   await sleep(chatDelay)
   const usage = { prompt_tokens: Math.round((system.length + user.length) / 4), completion_tokens: 900 }
-  const task = system.match(/TASK: (say what this business is|choose the focus for the next 90 days|write the 90-day plan|write the first week)/)?.[1]
+  const task = system.match(/TASK: (say what this business is|choose the focus for the next 90 days|write the 90-day plan|write the first week|review how easily|advise this business|turn web research into comparisons|change this plan)/)?.[1]
   if (task) {
     const text = gtmMode === 'broken' ? '{"segment": {"name": "cut o' : JSON.stringify(gtm(task, user))
     return json({ model: body.model, usage, choices: [{ message: { role: 'assistant', content: text } }] })
@@ -237,6 +272,34 @@ async function chat(req: Request) {
       ? monthPlan(system, user)
       : {}
   return json({ usage, choices: [{ message: { role: 'assistant', content: JSON.stringify(content) } }] })
+}
+
+/** Responses API with web search. The first question names PawBook and cites its site, the rest do not. */
+async function search(req: Request) {
+  const body = await req.json()
+  await sleep(chatDelay)
+  if (String(body.instructions).includes("buyer's guide")) {
+    const text = 'PaidTool (paidtool.test) costs $49 a month. FreeTool (freetool.test) is free, then $12 a month. GroomPro (groompro.test) costs $30 a month. PawBook is new. Groomer Forum is active, and Local Meetup runs monthly.'
+    return json({
+      model: body.model,
+      usage: { input_tokens: 9000, output_tokens: 300 },
+      output: [
+        { type: 'web_search_call', status: 'completed' },
+        { type: 'message', content: [{ type: 'output_text', text, annotations: [{ type: 'url_citation', url: 'https://groomerforum.test/start', title: 'Groomer Forum' }] }] },
+      ],
+    })
+  }
+  const first = String(body.input).includes('best booking tool')
+  const urls = ['https://reviews.gtm-smoke.test/best-tools?utm_source=openai', 'https://groompro.gtm-smoke.test/', ...(first ? ['https://paws.gtm-smoke.test/'] : [])]
+  const text = `${first ? '**PawBook** is simple. ' : ''}GroomPro is popular, and BarkBook is cheaper ([reviews](${urls[0]})).`
+  return json({
+    model: body.model,
+    usage: { input_tokens: 9000, output_tokens: 300 },
+    output: [
+      { type: 'web_search_call', status: 'completed' },
+      { type: 'message', content: [{ type: 'output_text', text, annotations: urls.map((url) => ({ type: 'url_citation', url, title: `Page at ${new URL(url).hostname}` })) }] },
+    ],
+  })
 }
 
 Deno.serve({ port: PORT, hostname: HOSTNAME }, async (req) => {
@@ -291,6 +354,7 @@ Deno.serve({ port: PORT, hostname: HOSTNAME }, async (req) => {
   }
 
   if (pathname === '/v1/chat/completions') return finish(await chat(req))
+  if (pathname === '/v1/responses') return finish(gtmMode === 'nosearch' ? json({ error: { message: 'stub: search is down' } }, 500) : await search(req))
   if (pathname === '/v1/images/generations' || pathname === '/v1/images/edits') {
     await req.arrayBuffer()
     await sleep(imageDelay)

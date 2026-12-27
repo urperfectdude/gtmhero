@@ -41,7 +41,7 @@ export function CsvUploader({
   const [createdUpload, setCreatedUpload] = useState<CsvUpload | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   // Bumped on cancel so a late-resolving mutation is discarded (same
-  // technique as OnboardingWizard.startAnalyze).
+  // technique as OnboardingReview's read).
   const runId = useRef(0)
 
   const create = useCreateAndAnalyzeCsvUpload()

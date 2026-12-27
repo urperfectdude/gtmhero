@@ -22,7 +22,12 @@ export interface UnderstandPart {
 export type FocusPart = Pick<
   StrategyResult,
   'segment' | 'positioning' | 'channels' | 'not_now' | 'pricing_test' | 'content_pillars'
->
+> & {
+  /** Asked with web search for the AI search report. Missing in runs started before it existed. */
+  buyer_questions?: string[]
+  /** Jobs to compare tools for. */
+  tool_jobs?: { job: string; question: string }[]
+}
 export type PlanPart = Pick<StrategyResult, 'phases' | 'metrics' | 'change_course_when'>
 export type WeekPart = Pick<StrategyResult, 'week' | 'how_to' | 'drafts'>
 
@@ -35,9 +40,9 @@ export interface Sources {
 }
 
 type Raw = Record<string, unknown>
-const obj = (v: unknown): Raw => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Raw) : {})
-const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
-const str = (v: unknown): string => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '')
+export const obj = (v: unknown): Raw => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Raw) : {})
+export const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
+export const str = (v: unknown): string => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '')
 
 /** Letters and digits only, because stripDashes and typography change punctuation. */
 export const normalize = (text: string) => text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, '')
@@ -55,7 +60,7 @@ const HIDDEN_DOT = /\s?(?:\[\s?(?:\.|dot)\s?\]|\(\s?(?:\.|dot)\s?\))\s?/gi
 const PHONE = /(?<![\p{L}\p{N}.,$€£₹])(?:\+\s?)?\(?\d(?:[\s().-]{0,2}\d){8,14}(?![\p{L}\p{N}%])/gu
 const DOMAIN = /\b((?:[a-z0-9-]+\.)+)(?:com|net|org|io|co|ai|app|dev|xyz|info|biz|shop|site|online|store|link|gg|ly|tech|club|top|ru|cn|co\.uk|co\.in)\b(?:\/[^\s)\]"'<>]*)?/gi
 
-const hostOf = (website: string) => {
+export const hostOf = (website: string) => {
   try {
     return new URL(website).hostname.replace(/^www\./, '').toLowerCase()
   } catch {
@@ -83,7 +88,7 @@ interface Clean {
   (value: unknown, options?: { figures?: FigureMode; draft?: boolean; max?: number }): string
 }
 
-function cleaner(sources: Sources): Clean {
+export function cleaner(sources: Sources): Clean {
   const said = [...sources.pages.map((p) => p.text), sources.visitorText].join('\n')
   const known = knownFigures(said)
   const phones = (said.match(PHONE) ?? []).map((p) => p.replace(/\D/g, '')).join(' ')
@@ -127,6 +132,20 @@ function checkFact(raw: unknown, sources: Sources, clean: Clean): Fact {
   return page ? { text, source: 'site', page_url: page.url, quote } : assumption
 }
 
+const competitorList = (text: string): Fact[] =>
+  text.split(/[,\n]/).map((c) => c.trim()).filter(Boolean).slice(0, 8).map((text) => ({ text, source: 'you' }))
+
+/** What the visitor changed in the review. Needs no new AI call. */
+export function applyCorrections(part: UnderstandPart, corrections: Corrections): UnderstandPart {
+  const understood = { ...part.understood }
+  for (const field of UNDERSTOOD_FIELDS) {
+    const text = corrections[field]
+    if (text) understood[field] = { text, source: 'you' }
+  }
+  if (corrections.competitors !== undefined) understood.competitors = competitorList(corrections.competitors)
+  return { ...part, understood }
+}
+
 export function checkUnderstand(answer: unknown, sources: Sources): UnderstandPart {
   const raw = refuse(answer)
   const clean = cleaner(sources)
@@ -138,8 +157,7 @@ export function checkUnderstand(answer: unknown, sources: Sources): UnderstandPa
   if (!understood.company_name.text) understood.company_name = { text: hostOf(sources.website), source: 'assumption' }
 
   if (sources.corrections.competitors !== undefined) {
-    understood.competitors = sources.corrections.competitors
-      .split(/[,\n]/).map((c) => c.trim()).filter(Boolean).slice(0, 8).map((text) => ({ text, source: 'you' }))
+    understood.competitors = competitorList(sources.corrections.competitors)
   } else {
     // Only names that really appear on the site or in the visitor's words.
     understood.competitors = arr(raw.competitors).flatMap((c): Fact[] => {
@@ -161,7 +179,8 @@ export function checkUnderstand(answer: unknown, sources: Sources): UnderstandPa
 
 // ── Stage 2: the choices ──────────────────────────────────────────────────────────────────────────
 
-export function checkFocus(answer: unknown, sources: Sources): FocusPart {
+/** grow: from the chat, where the founder may add to what we would write ourselves. */
+export function checkFocus(answer: unknown, sources: Sources, companyName = '', grow = false): FocusPart {
   const raw = refuse(answer)
   const clean = cleaner(sources)
   const segment = obj(raw.segment)
@@ -174,18 +193,18 @@ export function checkFocus(answer: unknown, sources: Sources): FocusPart {
   const messages = arr(positioning.messages).map((m) => ({
     message: clean(obj(m).message),
     why_care: clean(obj(m).why_care),
-  })).filter((m) => m.message && m.why_care).slice(0, 3)
+  })).filter((m) => m.message && m.why_care).slice(0, grow ? 8 : 3)
   const channels = arr(raw.channels).map((c) => ({
     name: clean(obj(c).name, { max: 120 }),
     is_social: obj(c).is_social === true,
     why: clean(obj(c).why),
-  })).filter((c) => c.name && c.why).slice(0, 2)
+  })).filter((c) => c.name && c.why).slice(0, grow ? 5 : 2)
   const not_now = arr(raw.not_now).map((n) => ({
     option: clean(obj(n).option, { max: 160 }),
     is_social: obj(n).is_social === true,
     why: clean(obj(n).why),
     revisit_when: clean(obj(n).revisit_when, { figures: 'target' }),
-  })).filter((n) => n.option && n.why && n.revisit_when).slice(0, 5)
+  })).filter((n) => n.option && n.why && n.revisit_when).slice(0, 8)
 
   const out: FocusPart = {
     segment: { name: clean(segment.name, { figures: 'plan', max: 200 }), why_first: clean(segment.why_first), where },
@@ -193,12 +212,19 @@ export function checkFocus(answer: unknown, sources: Sources): FocusPart {
     channels,
     not_now,
     pricing_test: clean(raw.pricing_test) || null,
+    // Never with the company's own name: that would answer itself.
+    buyer_questions: [...new Set(arr(raw.buyer_questions).map((q) => clean(q, { max: 200 })))].filter((q) =>
+      q.length > 15 && !q.includes('[') &&
+      ![companyName, hostOf(sources.website).split('.')[0]].some((n) => normalize(n).length > 3 && normalize(q).includes(normalize(n)))
+    ).slice(0, 5),
+    tool_jobs: arr(raw.tool_jobs).map((t) => ({ job: clean(obj(t).job, { max: 80 }), question: clean(obj(t).question, { max: 250 }) }))
+      .filter((t) => t.job && t.question.length > 15).slice(0, 4),
     content_pillars: arr(raw.content_pillars).map((p) => clean(p, { max: 80 })).filter(Boolean).slice(0, 5),
   }
   need(out, !!out.segment.name && !!out.segment.why_first && where.length > 0, 'segment')
-  need(out, !!out.positioning.statement && messages.length === 3, 'positioning')
+  need(out, !!out.positioning.statement && (grow ? messages.length > 0 : messages.length === 3), 'positioning')
   need(out, channels.length > 0, 'channels')
-  need(out, not_now.length >= 3, 'not now')
+  need(out, grow || not_now.length >= 3, 'not now')
   return out
 }
 
@@ -216,7 +242,7 @@ export function checkPlan(answer: unknown, sources: Sources): PlanPart {
         // "Ask 5 customers" is a task, not a claim, so people counts are allowed here.
         text: clean(typeof a === 'string' ? a : obj(a).text, { figures: 'plan' }),
         owner: clean(obj(a).owner, { max: 60 }) || 'You',
-      })).filter((a) => a.text).slice(0, 5),
+      })).filter((a) => a.text).slice(0, 8),
       move_on_when: clean(p.move_on_when, { figures: 'target' }),
     }
   })
@@ -241,7 +267,7 @@ export function weekMinutes(answers: StrategyAnswers): { minutes: number; assume
   return { minutes: Number(known ? answers.hours : ASSUMED_HOURS) * 60, assumed: !known }
 }
 
-export function checkWeek(answer: unknown, sources: Sources, answers: StrategyAnswers): WeekPart {
+export function checkWeek(answer: unknown, sources: Sources, answers: StrategyAnswers, grow = false): WeekPart {
   const raw = refuse(answer)
   const clean = cleaner(sources)
   const { minutes, assumed } = weekMinutes(answers)
@@ -250,11 +276,12 @@ export function checkWeek(answer: unknown, sources: Sources, answers: StrategyAn
     task: clean(obj(t).task, { figures: 'plan' }),
     minutes: Math.max(5, Math.round(Number(obj(t).minutes)) || 0),
     done_when: clean(obj(t).done_when, { figures: 'target' }),
-  })).filter((t) => t.task && t.done_when).slice(0, 7)
-  need(tasks, tasks.length >= 3, 'first week')
+    draft: Number(obj(t).draft),
+  })).filter((t) => t.task && t.done_when).slice(0, grow ? 12 : 7)
+  need(tasks, tasks.length >= (grow ? 1 : 3), 'first week')
   const total = () => tasks.reduce((sum, t) => sum + t.minutes, 0)
-  while (total() > minutes && tasks.length > 3) tasks.pop()
-  if (total() > minutes) {
+  while (!grow && total() > minutes && tasks.length > 3) tasks.pop()
+  if (!grow && total() > minutes) {
     // Three tasks that still do not fit: shrink them in proportion, so the week never exceeds the time given.
     const ratio = minutes / total()
     tasks = tasks.map((t) => ({ ...t, minutes: Math.max(5, Math.floor((t.minutes * ratio) / 5) * 5) }))
@@ -264,21 +291,32 @@ export function checkWeek(answer: unknown, sources: Sources, answers: StrategyAn
     channel: clean(obj(h).channel, { max: 120 }),
     steps: arr(obj(h).steps).map((s) => clean(s, { figures: 'plan' })).filter(Boolean).slice(0, 8),
     checklist: arr(obj(h).checklist).map((s) => clean(s, { figures: 'plan' })).filter(Boolean).slice(0, 6),
-  })).filter((h) => h.channel && h.steps.length).slice(0, 2)
-  const drafts = arr(raw.drafts).map((d) => ({
+  })).filter((h) => h.channel && h.steps.length).slice(0, grow ? 5 : 2)
+  const drafts = arr(raw.drafts).map((d, i) => ({
+    number: i + 1,
     channel: clean(obj(d).channel, { max: 120 }),
     title: clean(obj(d).title, { max: 160 }),
     body: clean(obj(d).body, { draft: true, max: 2500 }),
-  })).filter((d) => d.title && d.body).slice(0, 3)
+  })).filter((d) => d.title && d.body).slice(0, grow ? 10 : 3)
   need(how_to, how_to.length > 0, 'how to')
-  need(drafts, drafts.length >= 2, 'drafts')
-  return { week: { minutes_available: minutes, hours_assumed: assumed, tasks }, how_to, drafts }
+  need(drafts, grow || drafts.length >= 2, 'drafts')
+  // The model counts from 1 in its own list. Some drafts may have been dropped since.
+  const linked = tasks.map(({ draft, ...t }) => {
+    const at = drafts.findIndex((d) => d.number === draft)
+    return at < 0 ? t : { ...t, draft: at }
+  })
+  return {
+    week: { minutes_available: minutes, hours_assumed: assumed, tasks: linked },
+    how_to,
+    drafts: drafts.map(({ number: _, ...d }) => d),
+  }
 }
 
 export function assemble(facts: UnderstandPart, focus: FocusPart, plan: PlanPart, week: WeekPart): StrategyResult {
+  const { buyer_questions: _, tool_jobs: __, ...choices } = focus
   return {
     understood: facts.understood,
-    ...focus,
+    ...choices,
     ...plan,
     ...week,
     short_version: { focus_on: focus.segment.name, main_channel: focus.channels[0].name, do_first: week.week.tasks[0].task },

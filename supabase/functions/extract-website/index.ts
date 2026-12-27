@@ -4,12 +4,12 @@
 // and the reviewed draft is saved later via update-context.
 import { corsHeaders, errorResponse, jsonResponse } from '../_shared/cors.ts'
 import { adminClient, requireUser } from '../_shared/supabase.ts'
-import { chatJSON } from '../_shared/openai.ts'
+import { chatJSON, stripDashes } from '../_shared/openai.ts'
 import type { ContextContent } from '../_shared/context.ts'
-import { CrawlError, crawlSite } from '../_shared/crawl.ts'
-import { resolveOpenAIKey } from '../_shared/keys.ts'
+import { CrawlError, crawlSite, statedProfile } from '../_shared/crawl.ts'
+import { NoOpenAIKeyError, resolveOpenAIKey } from '../_shared/keys.ts'
 import { aiErrorResponse } from '../_shared/errors.ts'
-import { dedupeColors, discoverLogo, extractCssColorCandidates, LOGO_BUDGET_MS, sampleDominantColors } from './brand.ts'
+import { dedupeColors, discoverLogo, extractCssColorCandidates, LOGO_BUDGET_MS, sampleDominantColors, svgColors } from './brand.ts'
 
 const MAX_PROMPT_CHARS = 30_000
 
@@ -28,6 +28,8 @@ const SYSTEM =
 
 interface ExtractBody {
   url?: string
+  /** Logo, colours and what the site states about itself. Never uses AI. */
+  brand_only?: boolean
 }
 
 interface LogoCandidateResponse {
@@ -52,9 +54,13 @@ Deno.serve(async (req) => {
 
   try {
     const user = await requireUser(req, admin)
-    const apiKey = await resolveOpenAIKey(admin, user.id)
     const body = (await req.json().catch(() => ({}))) as ExtractBody
     if (!body.url || typeof body.url !== 'string') return errorResponse('url is required')
+    // Without a key (onboarding never asks for one) the site is still read, only not by AI.
+    const apiKey = body.brand_only ? null : await resolveOpenAIKey(admin, user.id).catch((err) => {
+      if (err instanceof NoOpenAIKeyError) return null
+      throw err
+    })
 
     const { pages, socialLinks } = await crawlSite(body.url)
 
@@ -70,7 +76,7 @@ Deno.serve(async (req) => {
       const found = await discoverLogo(pages, brandDeadline)
       let imageColors: string[] = []
       if (found) {
-        imageColors = await sampleDominantColors(found.bytes, found.mimeType)
+        imageColors = found.mimeType === 'image/svg+xml' ? svgColors(found.bytes) : await sampleDominantColors(found.bytes, found.mimeType)
         logoCandidate = {
           previewDataUrl: `data:${found.mimeType};base64,${bytesToBase64(found.bytes)}`,
           sourceUrl: found.url,
@@ -93,7 +99,10 @@ Deno.serve(async (req) => {
       prompt += `\nCOLOR CANDIDATES DETECTED ON SITE: ${colorCandidates.join(', ')}\n`
     }
 
-    const extracted = await chatJSON<Record<string, unknown>>(apiKey, SYSTEM, prompt)
+    const stated = statedProfile(pages[0].html, pages[0].url)
+    const extracted: Record<string, unknown> = apiKey === null
+      ? { company_name: stripDashes(stated.name), business_description: stripDashes(stated.description) }
+      : await chatJSON<Record<string, unknown>>(apiKey, SYSTEM, prompt)
     const str = (value: unknown) => (typeof value === 'string' ? value.trim() : '')
 
     const draft: ContextContent = {
@@ -119,6 +128,7 @@ Deno.serve(async (req) => {
       pages: pages.map((p) => ({ url: p.url, title: p.title })),
       logoCandidate, // singular, nullable — see plan's naming clarification
       colorCandidates,
+      by_ai: apiKey !== null,
     })
   } catch (err) {
     if (err instanceof CrawlError) return errorResponse(err.message, err.status)

@@ -425,3 +425,61 @@ export async function crawlSite(
 
   return { pages, socialLinks }
 }
+
+/** The visible text of one page, or null when it cannot be read. For pages other people link to. */
+export async function readPage(address: string, { budgetMs = 10_000, net = realNet }: { budgetMs?: number; net?: Net } = {}): Promise<string | null> {
+  try {
+    const page = await fetchHtml(await validateTarget(address, net), { remaining: PER_PAGE_BYTES }, Date.now() + budgetMs, net)
+    // The whole page, not the shortened text: this looks for a name, which can be anywhere.
+    const text = page.html.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ')
+    return text.trim() || null
+  } catch {
+    return null
+  }
+}
+
+/** A site's robots.txt. 'none' means the site has none, so nothing is blocked there. */
+export async function readRobots(
+  site: string,
+  { budgetMs = 10_000, net = realNet }: { budgetMs?: number; net?: Net } = {},
+): Promise<{ state: 'found'; text: string } | { state: 'none' | 'unknown' }> {
+  const deadline = Date.now() + budgetMs
+  try {
+    let target = await validateTarget(new URL('/robots.txt', site).href, net)
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      const timeoutMs = Math.min(PAGE_TIMEOUT_MS, deadline - Date.now())
+      if (timeoutMs <= 0) break
+      const res = await pinnedFetch(
+        target,
+        { headers: { 'User-Agent': USER_AGENT, Accept: 'text/plain' }, timeoutMs, maxBytes: 500_000, wantBody: (status) => status >= 200 && status < 300 },
+        net,
+      )
+      const location = res.headers.get('location')
+      if (res.status >= 300 && res.status < 400 && location) {
+        target = await validateTarget(new URL(location, target.url).href, net) // re-vet every hop
+        continue
+      }
+      if (res.status === 404 || res.status === 410) return { state: 'none' }
+      if (res.status < 200 || res.status >= 300) break
+      const text = new TextDecoder('utf-8', { fatal: false }).decode(res.body)
+      // Many sites answer every address with their homepage.
+      return /^\s*</.test(text) ? { state: 'none' } : { state: 'found', text }
+    }
+  } catch {
+    // could not be read
+  }
+  return { state: 'unknown' }
+}
+
+/** Name and description as the site states them in its own tags. For when there is no AI to read the text. */
+export function statedProfile(html: string, address: string): { name: string; description: string } {
+  const tag = (attr: 'name' | 'property', key: string) => decodeEntities(metaContent(html, attr, key)).replace(/\s+/g, ' ').trim()
+  const title = decodeEntities(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? '').replace(/\s+/g, ' ').trim()
+  const domain = new URL(address).hostname.replace(/^www\./, '').split('.')[0]
+  const key = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+  // "PawBook | Booking for groomers": the part that matches the address is the name.
+  const parts = title.split(/\s+[|\-–—·•:]\s+|:\s+/).map((p) => p.trim()).filter(Boolean)
+  const match = parts.find((p) => key(p) && (key(p) === key(domain) || key(domain).startsWith(key(p)) || key(p).startsWith(key(domain))))
+  const name = tag('property', 'og:site_name') || match || domain.charAt(0).toUpperCase() + domain.slice(1)
+  return { name: name.slice(0, 80), description: (tag('name', 'description') || tag('property', 'og:description')).slice(0, 600) }
+}

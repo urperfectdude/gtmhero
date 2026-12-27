@@ -72,14 +72,16 @@ export async function getCurrentContext(
   return { contextId: contextId!, versionId: version.id, content: version.content }
 }
 
+const INFER = 'not stated, infer it from the business'
+
 export function contextToPrompt(content: ContextContent | null): string {
   if (!content) return 'No business context provided yet. Keep suggestions generic but professional.'
   const lines = [
     `Business: ${content.business_description}`,
-    `Target audience: ${content.audience}`,
-    `Tone of voice: ${content.tone}`,
+    `Target audience: ${content.audience || INFER}`,
+    `Tone of voice: ${content.tone || INFER}`,
     `Brand colors / visual identity: ${content.brand_colors}`,
-    `Products / offerings: ${content.offerings}`,
+    `Products / offerings: ${content.offerings || INFER}`,
     `Do's and don'ts: ${content.dos_and_donts}`,
   ]
   // New optional fields are appended only when non-empty so old-shape contexts

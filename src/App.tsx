@@ -13,6 +13,7 @@ import { SettingsPage } from '@/pages/SettingsPage'
 import { PrivacyPage } from '@/pages/PrivacyPage'
 import { StartPage } from '@/pages/StartPage'
 import { StrategyPage } from '@/pages/StrategyPage'
+import { StrategiesPage } from '@/pages/StrategiesPage'
 import { StrategyStartPage } from '@/pages/StrategyStartPage'
 
 const queryClient = new QueryClient({
@@ -37,6 +38,7 @@ export default function App() {
             <Route path="/onboarding" element={<OnboardingPage />} />
             <Route element={<AppLayout />}>
               <Route path="/" element={<CalendarPage />} />
+              <Route path="/strategies" element={STRATEGY_OPEN ? <StrategiesPage /> : <Navigate to="/" replace />} />
               <Route path="/context" element={<ContextPage />} />
               <Route path="/settings" element={<SettingsPage />} />
             </Route>

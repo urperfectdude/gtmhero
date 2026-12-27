@@ -3,6 +3,7 @@ import { supabase } from '@/lib/supabase'
 import { invokeFunction } from '@/lib/api'
 import { useAuth } from '@/auth/AuthProvider'
 import type { ContextContent, ContextVersion } from '@/lib/types'
+import { svgToPng } from '@/features/brand-assets/svg'
 import type { LogoCandidate } from '@/features/brand-assets/types'
 
 export interface ExtractResponse {
@@ -10,6 +11,8 @@ export interface ExtractResponse {
   pages: { url: string; title: string }[]
   logoCandidate: LogoCandidate | null
   colorCandidates: string[]
+  /** false: no key yet, so only what the site states about itself was read. */
+  by_ai: boolean
 }
 
 /**
@@ -34,10 +37,15 @@ export function useCurrentContextVersionId() {
   })
 }
 
+/** brandOnly: logo and colours, never with AI. */
+export async function extractWebsite({ url, brandOnly }: { url: string; brandOnly?: boolean }): Promise<ExtractResponse> {
+  const data = await invokeFunction<ExtractResponse>('extract-website', { url, brand_only: brandOnly })
+  if (data.logoCandidate?.mimeType !== 'image/svg+xml') return data
+  return { ...data, logoCandidate: await svgToPng(data.logoCandidate) }
+}
+
 export function useExtractWebsite() {
-  return useMutation({
-    mutationFn: (url: string) => invokeFunction<ExtractResponse>('extract-website', { url }),
-  })
+  return useMutation({ mutationFn: extractWebsite })
 }
 
 export function useSaveOnboardingContext() {

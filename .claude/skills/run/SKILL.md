@@ -18,7 +18,7 @@ server show as already running.
    (run in background). `--no-verify-jwt` is required locally: the CLI issues ES256 JWTs the local
    functions gateway rejects; the functions authenticate users themselves via `requireUser`.
    OpenAI is bring-your-own-key: there is no `OPENAI_API_KEY` in `supabase/.env.local` (or
-   anywhere). Each user adds their own key on the Settings page (or the onboarding key step) to
+   anywhere). Each user adds their own key on the Settings page (or when the app asks for it) to
    use AI features; never invent one or put one in an env file.
 5. **Generation worker** (needs Deno 2): processes the job queue (auto wireframes after month
    generation and every graphic render; without it those jobs stay "Queued"). Once:

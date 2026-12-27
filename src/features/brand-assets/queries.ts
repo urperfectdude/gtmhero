@@ -118,7 +118,7 @@ function filenameFromCandidate(candidate: LogoCandidate): string {
   try {
     const url = new URL(candidate.sourceUrl)
     const basename = url.pathname.split('/').filter(Boolean).pop()
-    if (basename && /\.[a-z0-9]+$/i.test(basename)) return basename
+    if (basename && /\.[a-z0-9]+$/i.test(basename)) return basename.replace(/\.svg$/i, '.png') // see svg.ts
   } catch {
     // fall through to the mimeType-derived name below
   }

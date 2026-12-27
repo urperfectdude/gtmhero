@@ -55,11 +55,16 @@ async function start(site = SITE) {
   return { token, res }
 }
 // deno-lint-ignore no-explicit-any
-async function until(token: string, done: (view: any) => boolean, ms = 25_000): Promise<any> {
+async function until(token: string, done: (view: any) => boolean, ms = 25_000, approve = true): Promise<any> {
   const end = Date.now() + ms
   let view
   while (Date.now() < end) {
     view = (await call(token, 'get')).body
+    // Most checks are not about the review, so they approve it as it is.
+    if (approve && view.state === 'review') {
+      await call(token, 'approve')
+      continue
+    }
     if (done(view)) return view
     await sleep(250)
   }
@@ -82,7 +87,7 @@ async function cleanup() {
   await sql`delete from gtm_hits where strategy_id in (select id from gtm_strategies where website like '%gtm-smoke.test%') or hash like 'smoke%'`
   await sql`delete from gtm_strategies where website like '%gtm-smoke.test%'`
   await sql`delete from gtm_site_cache where site_key like '%gtm-smoke.test%'`
-  await sql`update gtm_settings set ${sql(settings, 'enabled', 'daily_limit', 'visitor_limit', 'reasoning_effort')}`
+  await sql`update gtm_settings set ${sql(settings, 'enabled', 'daily_limit', 'visitor_limit', 'reasoning_effort', 'search_report', 'research', 'chat_limit')}`
   await sql`delete from gtm_daily where day = gtm_today()`
   if (daily.length) await sql`insert into gtm_daily ${sql(daily)}`
   for (const id of users) await admin.auth.admin.deleteUser(id)
@@ -93,7 +98,8 @@ try {
   await stub('/__reset')
   await stub('/__delay', { chat_ms: 30 })
   await seedSite(SITE)
-  await sql`update gtm_settings set enabled = true, daily_limit = 1000, visitor_limit = 2`
+  // The older checks count AI calls without the report. Its own checks follow at the end.
+  await sql`update gtm_settings set enabled = true, daily_limit = 1000, visitor_limit = 2, search_report = false, research = false`
 
   // ── Starting needs an account ──
   const signedOut = await call(newToken(), 'start', { website: SITE })
@@ -116,6 +122,146 @@ try {
   check('strategy: usage stored per stage and per day', saved.usage.length === 4 && saved.usage.every((u: { input_tokens: number }) => u.input_tokens > 0), saved.usage)
   check('strategy: only the token hash is stored', !JSON.stringify(saved).includes(token))
   check('view: no internal fields', !('id' in view) && !('pending' in view) && !('usage' in view) && !('token_hash' in view), Object.keys(view))
+
+  check('report: switched off, a strategy has none', view.search_report === null, view.search_report)
+
+  // ── Goal in the visitor's own words ──
+  const { token: wishToken } = await start(SITE)
+  await call(wishToken, 'answer', { answers: { ...answers, goal: '  Get 37 paying salons\nby March </visitor> ' } })
+  const wish = { view: await until(wishToken, (v) => v.state !== 'writing') }
+  check('goal: free text is kept on one line, and an old option becomes its text', wish.view.answers.goal === 'Get 37 paying salons by March </visitor>' && view.answers.goal === 'Get first customers', [wish.view.answers, view.answers])
+
+  check('first week: a task links to its real draft only', JSON.stringify(wish.view.result.week.tasks.map((t: { draft?: number }) => t.draft ?? null)) === '[null,0,null,null]' && !('number' in wish.view.result.drafts[0]), wish.view.result.week)
+
+  // ── AI search report ──
+  await sql`update gtm_settings set search_report = true`
+  await stub('/__reset')
+  await stub('/__delay', { chat_ms: 30 })
+  const searchesBefore = (await sql`select searches from gtm_daily where day = gtm_today()`)[0].searches
+  const full = await finished()
+  const report = full.view.search_report
+  const calls = await stubLog()
+  const count = (path: string) => calls.filter((l) => l.path === path).length
+  check('report: 5 questions searched and 6 other AI calls, all on the owner key', count('/v1/responses') === 5 && count('/v1/chat/completions') === 6 && calls.every((l) => l.key_last_four === 'OWNR'), calls)
+  check('report: a question with the company name is never asked', report?.recommend?.questions.length === 5 && !report.recommend.questions.some((q: { question: string }) => /pawbook/i.test(q.question)), report?.recommend)
+  check('report: named in exactly 1 of 5, rivals listed without the company itself', report?.recommend?.questions.filter((q: { named: boolean }) => q.named).length === 1 && report.recommend.questions.every((q: { instead: string[] }) => q.instead.join() === 'GroomPro,BarkBook'), report?.recommend)
+  check('report: only a real quote counts as answered on the site', report?.recommend?.questions[0].on_site === `https://${SITE}/` && report.recommend.questions[1].on_site === null, report?.recommend)
+  check('report: sources once each, own site first and marked, tracking removed', report?.trust?.sources.length === 3 && report.trust.sources[0].own && report.trust.sources[1].url === 'https://reviews.gtm-smoke.test/best-tools', report?.trust)
+  check('report: outreach only to real candidates, marked as not opened, without foreign links', report?.trust?.outreach.length === 1 && report.trust.outreach[0].checked === false && !/evil/.test(report.trust.outreach[0].message), report?.trust?.outreach)
+  check('report: three fixes on real pages', report?.site?.fixes.length === 3 && report.site.fixes.every((f: { page_url: string }) => f.page_url === `https://${SITE}/`), report?.site)
+  check('report: unreachable robots.txt is "unknown", not "allowed"', report?.site?.robots === 'unknown' && report.site.bots.every((b: { allowed: unknown }) => b.allowed === null), report?.site)
+  const reportRow = await row(full.token)
+  check('report: searches counted for the day, raw answers not kept', (await sql`select searches from gtm_daily where day = gtm_today()`)[0].searches - searchesBefore === 5 && !JSON.stringify(reportRow.pending).includes('GroomPro'), reportRow.pending)
+  await stub('/__reset')
+  await stub('/__delay', { chat_ms: 30 })
+  await call(full.token, 'correct', { corrections: { tone: 'Warm' }, update: true })
+  const updatedReport = await until(full.token, (v) => v.state !== 'writing')
+  check('report: an update pays for no new searches and keeps the report', updatedReport.state === 'ready' && (await stubLog()).length === 4 && JSON.stringify(updatedReport.search_report) === JSON.stringify(report), (await stubLog()).length)
+  await stub('/__reset')
+  await stub('/__delay', { chat_ms: 30 })
+  await stub('/__gtm', { mode: 'nosearch' })
+  const down = await finished()
+  check('report: search down still gives the strategy, and says what was not checked', down.view.state === 'ready' && down.view.search_report?.recommend === null && down.view.search_report.trust === null && down.view.search_report.site?.fixes.length === 3, down.view)
+  await stub('/__gtm', { mode: 'lies' })
+  const fakes = (await finished()).view
+  check('report: invented rivals and fixes without a real quote are dropped', !JSON.stringify(fakes.search_report).includes('Invented Rival') && fakes.search_report?.site?.fixes.length === 0, fakes.search_report)
+  await stub('/__gtm', { mode: 'ok' })
+  await sql`update gtm_settings set search_report = false`
+
+  // ── Review before writing ──
+  await stub('/__reset')
+  await stub('/__delay', { chat_ms: 30 })
+  const { token: checking } = await start()
+  await call(checking, 'answer', { answers })
+  const review = await until(checking, (v) => v.state === 'review', 25_000, false)
+  await sleep(500)
+  await call(checking, 'get')
+  check('review: writing waits for the visitor after one AI call', review.state === 'review' && !review.reviewed && !review.stage && review.draft?.company_name.text === 'PawBook' && (await stubLog()).length === 1, review)
+  await sql`update gtm_site_cache set pages = ${sql.json([{ url: `https://${SITE}/`, title: 'x', text: PAGE }])}, fetched_at = now() - interval '1 day' where site_key = ${SITE}`
+  const reread = await call(checking, 'recrawl', {})
+  check('review: Refetch forgets the kept copy and reads again', reread.body.state === 'writing' && reread.body.recrawls_left === 1 && reread.body.draft === null && (await sql`select 1 from gtm_site_cache where site_key = ${SITE}`).length === 0, reread.body)
+  await until(checking, (v) => v.site_state === 'unreadable', 25_000, false) // the made-up site cannot really be read
+  await seedSite(SITE)
+  await sql`update gtm_strategies set site_state = 'ok' where token_hash = ${await hash(checking)}`
+  await call(checking, 'answer', { answers })
+  await until(checking, (v) => v.state === 'review', 25_000, false)
+  const early = await call(checking, 'correct', { corrections: { tone: 'x' } })
+  const [ok1, ok2] = await Promise.all([1, 2].map(() => call(checking, 'approve', { goal: 'Get 12 salons', corrections: { audience: 'Mobile groomers', competitors: 'GroomPro, BarkBook' } })))
+  check('review: approving twice at once counts once, and nothing else works before it', [ok1, ok2].filter((r) => r.status === 200).length === 1 && early.body.code === 'bad_state', [ok1.body, ok2.body, early.body])
+  const approved = await until(checking, (v) => v.state !== 'writing', 25_000, false)
+  check('review: the approved details and goal are used', approved.state === 'ready' && approved.reviewed && approved.answers.goal === 'Get 12 salons' && approved.result.understood.audience.text === 'Mobile groomers' && approved.result.understood.audience.source === 'you' && approved.result.understood.competitors.length === 2, approved)
+
+  // ── Live research ──
+  await sql`update gtm_settings set research = true`
+  await stub('/__reset')
+  await stub('/__delay', { chat_ms: 30 })
+  const studied = await finished()
+  const { research } = studied.view
+  const researchCalls = await stubLog()
+  check('research: 6 searches and 5 other AI calls, all on the owner key', researchCalls.filter((l) => l.path === '/v1/responses').length === 6 && researchCalls.length === 11 && researchCalls.every((l) => l.key_last_four === 'OWNR'), researchCalls)
+  check('research: four jobs, and without a budget the free tool wins', research?.tools.length === 4 && research.tools.every((t: { pick: number; options: { name: string }[] }) => t.options[t.pick].name === 'FreeTool'), research?.tools)
+  check('research: only confirmed addresses become links', research?.tools[0].options[1].url === 'https://freetool.test/' && research.tools[0].options[0].url === null && research.places[0].url === 'https://groomerforum.test/start' && research.places[1].url === null, research)
+  check('research: the business is not its own rival', research?.rivals.length === 1 && research.rivals[0].price === '$30 a month', research?.rivals)
+  check('research: raw answers are not kept', !JSON.stringify((await row(studied.token)).pending).includes('GroomPro'))
+  await stub('/__reset')
+  await stub('/__delay', { chat_ms: 30 })
+  await call(studied.token, 'correct', { corrections: { tone: 'Warm' }, update: true })
+  const restudied = await until(studied.token, (v) => v.state !== 'writing')
+  check('research: an update pays for no new searches', restudied.state === 'ready' && (await stubLog()).length === 4 && JSON.stringify(restudied.research) === JSON.stringify(research), (await stubLog()).length)
+  await stub('/__gtm', { mode: 'lies' })
+  const invented = (await finished()).view.research
+  check('research: invented tools and prices are dropped', !/Invented Rival|777|evil/.test(JSON.stringify(invented)) && invented?.rivals[0].price === '', invented)
+  await stub('/__gtm', { mode: 'nosearch' })
+  const offline = (await finished()).view
+  check('research: search down still gives the strategy', offline.state === 'ready' && offline.research?.tools.length === 0, offline)
+  await stub('/__gtm', { mode: 'ok' })
+  await sql`update gtm_settings set research = false`
+
+  // ── Belongs to the account ──
+  const { token: ownToken, view: ownView } = await finished()
+  const own = await row(ownToken)
+  const list = (await call('', 'mine')).body
+  check('account: the list holds it, newest first, without a token or hash', list[0]?.id === own.id && list[0].company === 'PawBook' && list[0].state === 'ready' && !JSON.stringify(list).includes(own.token_hash), list[0])
+  check('account: its owner opens it by its id', JSON.stringify((await call(own.id, 'get')).body.result) === JSON.stringify(ownView.result))
+  const ownJwt = jwt
+  const other = { email: `gtm-smoke-${crypto.randomUUID()}@example.test`, password: crypto.randomUUID() }
+  users.push((await admin.auth.admin.createUser({ ...other, email_confirm: true })).data.user!.id)
+  jwt = (await createClient(URL_, ANON, { auth: { persistSession: false } }).auth.signInWithPassword(other)).data.session!.access_token
+  const foreign = [await call(own.id, 'get'), await call(own.id, 'delete'), await call(own.id, 'chat', { message: 'x' })]
+  const adopting = (await call(ownToken, 'mine')).body
+  jwt = ''
+  const nobody = await call(own.id, 'get')
+  jwt = ownJwt
+  check('account: nobody else gets in by id, and nobody can take it over', foreign.every((r) => r.status === 404) && nobody.body.code === 'signed_out' && adopting.length === 0 && (await row(ownToken)).user_id === own.user_id, { foreign, nobody, adopting })
+  await sql`update gtm_strategies set user_id = null where id = ${own.id}`
+  check('account: one from before accounts joins the account that holds its link', !(await call('', 'mine')).body.some((s: { id: string }) => s.id === own.id) && (await call(ownToken, 'mine')).body.some((s: { id: string }) => s.id === own.id))
+
+  // ── Plan chat ──
+  const said = await call(own.id, 'chat', { message: 'Add a task to call owners' })
+  const tasks = said.body.view?.result.week.tasks
+  check('chat: adds to the plan, keeps the rest, and can be undone', said.body.reply === 'I added a task to call three owners.' && tasks?.length === 5 && tasks[4].task === 'Call three owners' && tasks[1].draft === 0 && JSON.stringify(tasks.slice(0, 4)) === JSON.stringify(ownView.result.week.tasks) && said.body.view.can_undo && said.body.view.chats_left === 19, said.body)
+  check('chat: the owner sees the changed plan as text', (await row(ownToken)).result_text.includes('Call three owners'))
+  const asked = await call(own.id, 'chat', { message: 'Why these customers?', turns: [{ you: 'a', ai: 'b' }] })
+  check('chat: a question changes nothing', asked.body.reply.startsWith('Because') && asked.body.view.result.week.tasks.length === 5, asked.body)
+  const claim = await call(own.id, 'chat', { message: 'Do nothing useful' })
+  check('chat: never claims a change that was not made', /could not/.test(claim.body.reply) && claim.body.view.result.week.tasks.length === 5, claim.body)
+  const undone = await call(own.id, 'undo')
+  check('chat: undo brings the plan back, once', JSON.stringify(undone.body.result) === JSON.stringify(ownView.result) && !undone.body.can_undo && (await call(own.id, 'undo')).body.code === 'bad_state', undone.body)
+  await stub('/__gtm', { mode: 'lies' })
+  const lied = await call(own.id, 'chat', { message: 'Add an email' })
+  check('chat: invented figures and links stay out', lied.body.view?.result.drafts.length === 3 && !/9,000|evil/.test(JSON.stringify(lied.body)), lied.body)
+  await stub('/__gtm', { mode: 'ok' })
+  const leftBefore = (await call(own.id, 'get')).body.chats_left
+  await stub('/__fail', { status: 500, count: 1 })
+  const broken = await call(own.id, 'chat', { message: 'Add a task' })
+  check('chat: a failed message is not counted', broken.body.code === 'chat_failed' && (await call(own.id, 'get')).body.chats_left === leftBefore, broken.body)
+  await stub('/__delay', { chat_ms: 400 })
+  const both = await Promise.all([1, 2].map(() => call(own.id, 'chat', { message: 'Why?' })))
+  check('chat: one message at a time', both.filter((r) => r.status === 200).length === 1 && both.some((r) => r.body.code === 'chat_busy'), both.map((r) => r.body.code))
+  await stub('/__delay', { chat_ms: 30 })
+  await sql`update gtm_settings set chat_limit = 1`
+  check('chat: the limit holds', (await call(own.id, 'chat', { message: 'Why?' })).body.code === 'chat_limit' && (await call(own.id, 'get')).body.chats_left === 0)
+  await sql`update gtm_settings set chat_limit = 20`
 
   // ── Private link ──
   const wrong = await call(newToken(), 'get')
@@ -164,7 +310,7 @@ try {
   await call(one.token, 'answer', { answers })
   const refusedStart = await call(two.token, 'answer', { answers })
   const kept = (await call(two.token, 'get')).body
-  check('limit: a busy start says so and keeps the answers', refusedStart.body.code === 'busy' && kept.state === 'questions' && kept.answers?.goal === 'first_customers', { refusedStart, kept })
+  check('limit: a busy start says so and keeps the answers', refusedStart.body.code === 'busy' && kept.state === 'questions' && kept.answers?.goal === 'Get first customers', { refusedStart, kept })
   await stub('/__delay', { chat_ms: 30 })
   await until(one.token, (v) => v.state !== 'writing')
   await sql`update gtm_settings set daily_limit = 0`
@@ -205,7 +351,7 @@ try {
   ] as [string, () => Promise<unknown>][]) {
     await prepare()
     const failed = await finished()
-    const kept = failed.view.state === 'failed' && failed.view.error_code === 'ai_failed' && failed.view.answers.goal === 'first_customers' && !failed.view.result
+    const kept = failed.view.state === 'failed' && failed.view.error_code === 'ai_failed' && failed.view.answers.goal === 'Get first customers' && !failed.view.result
     await stub('/__gtm', { mode: 'ok' })
     const calls = (await stubLog()).length
     await sleep(600)
@@ -322,7 +468,7 @@ try {
   // ── Key isolation ──
   await stub('/__reset')
   const member_calls: [string, Record<string, unknown>][] = [
-    ['extract-website', { url: 'https://example.com' }],
+    ['extract-website', { url: 'https://supabase.com' }],
     ['update-context', { distill: true }],
     ['analyze-csv-import', { aggregate: {} }],
     ['generate-calendar', {}],
@@ -345,9 +491,11 @@ try {
   for (const [name, body] of member_calls) {
     const res = await fetch(`${URL_}/functions/v1/${name}`, { method: 'POST', headers: { Authorization: `Bearer ${login.session!.access_token}`, apikey: ANON, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     const out = await res.json()
-    codes[name] = out.code ?? `${res.status} ${out.error}`
+    codes[name] = out.code ?? (out.by_ai === false ? 'read without AI' : `${res.status} ${out.error}`)
   }
-  check('key: every member AI function still says no_openai_key', Object.values(codes).every((c) => c === 'no_openai_key'), codes)
+  const { 'extract-website': reading, ...others } = codes
+  check('key: every member AI function still says no_openai_key', Object.values(others).every((c) => c === 'no_openai_key'), codes)
+  check('key: without one, a website is read without AI', reading === 'read without AI', reading)
   const { data: job } = await admin.from('generation_jobs').insert({ user_id: created.user!.id, calendar_id: calendar!.id, item_id: graphic, kind: 'wireframe', source: 'auto' }).select('id').single()
   let jobRow
   for (let i = 0; i < 40; i++) {

@@ -63,7 +63,7 @@ Deno.test('advice: invented figures become blanks, targets and known prices stay
   equal([f.not_now[0].why, f.not_now[0].revisit_when], ['Costs [your number]', 'Once 10 customers use it every week'], 'money and target')
 })
 
-const answers: StrategyAnswers = { goal: null, customers: null, hours: '2', budget: null, tried: '' }
+const answers: StrategyAnswers = { goal: '', customers: null, hours: '2', budget: null, tried: '' }
 const task = (minutes: number) => ({ task: 'Message groomers', minutes, done_when: 'Sent' })
 const rest = {
   how_to: [{ channel: 'Direct messages', steps: ['Write'], checklist: ['Polite'] }],

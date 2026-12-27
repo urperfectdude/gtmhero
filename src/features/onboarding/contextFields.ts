@@ -18,16 +18,16 @@ export const CONTEXT_FIELD_GROUPS: { title: string; fields: ContextField[] }[] =
     title: 'Company',
     fields: [
       { key: 'company_name', label: 'Company name', hint: 'Your brand or company name', required: true },
-      { key: 'website_url', label: 'Website URL', hint: 'e.g. https://example.com' },
-      { key: 'industry', label: 'Industry', hint: 'e.g. B2B SaaS, fitness coaching, specialty coffee', required: true },
-      { key: 'business_description', label: 'Business description', hint: 'What do you do, for whom, and what makes you different?', multiline: true, required: true },
+      { key: 'website_url', label: 'Website URL', hint: 'e.g. https://example.com', required: true },
+      { key: 'industry', label: 'Industry', hint: 'e.g. B2B SaaS, fitness coaching, specialty coffee' },
+      { key: 'business_description', label: 'About the company', hint: 'What do you do, for whom, and what makes you different?', multiline: true, required: true },
     ],
   },
   {
     title: 'Audience and offer',
     fields: [
-      { key: 'audience', label: 'Target audience', hint: 'Who should these posts reach?', multiline: true, required: true },
-      { key: 'offerings', label: 'Products / offerings', hint: 'What can posts promote?', multiline: true, required: true },
+      { key: 'audience', label: 'Target audience', hint: 'Who do you want to reach?', multiline: true },
+      { key: 'offerings', label: 'Products / offerings', hint: 'What do you sell?', multiline: true },
       { key: 'usp', label: 'Unique selling proposition', hint: 'The one thing that sets you apart' },
       { key: 'competitors', label: 'Competitors', hint: 'Who else is your audience comparing you to?', multiline: true },
     ],
@@ -35,7 +35,7 @@ export const CONTEXT_FIELD_GROUPS: { title: string; fields: ContextField[] }[] =
   {
     title: 'Voice and messaging',
     fields: [
-      { key: 'tone', label: 'Tone of voice', hint: 'e.g. friendly expert, bold, playful, no corporate jargon', required: true },
+      { key: 'tone', label: 'Tone of voice', hint: 'e.g. friendly expert, bold, playful, no corporate jargon' },
       { key: 'key_messaging', label: 'Key messaging', hint: 'Recurring taglines or phrases, comma-separated', multiline: true },
       { key: 'content_pillars', label: 'Content pillars', hint: 'Topics to post about, comma-separated' },
       { key: 'dos_and_donts', label: "Do's and don'ts", hint: 'Anything the AI must always or never do', multiline: true },

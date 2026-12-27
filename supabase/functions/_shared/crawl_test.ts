@@ -1,6 +1,6 @@
 // SSRF checks for the crawler, with a fake resolver and a local server. Run with:
 //   deno task --config worker/deno.json test
-import { CrawlError, crawlSite, validateTarget } from './crawl.ts'
+import { CrawlError, crawlSite, statedProfile, validateTarget } from './crawl.ts'
 import { type Net, pinnedFetch } from './pinnedFetch.ts'
 
 function assert(ok: unknown, message: string): asserts ok {
@@ -124,4 +124,14 @@ Deno.test('pinnedFetch: chunked, gzip, byte cap and timeout', async () => {
     const failed = await get('/slow').then(() => 'answered', (e) => e.message)
     assert(failed === 'Timed out', `timeout: ${failed}`)
   })
+})
+
+Deno.test('statedProfile: name and description from the site itself', () => {
+  const name = (html: string, url = 'https://www.pawbook.com/') => statedProfile(html, url).name
+  assert(name('<title>Booking for groomers | PawBook</title>') === 'PawBook', 'the part that matches the address')
+  assert(name('<title>Paw Book: easy booking</title>') === 'Paw Book', 'spaces do not matter')
+  assert(name('<meta property="og:site_name" content="PawBook &amp; Co"><title>Home</title>') === 'PawBook & Co', 'site name first')
+  assert(name('<title>Home</title>') === 'Pawbook', 'the address when nothing matches')
+  const page = '<meta name="description" content="Booking for\n dog groomers.">'
+  assert(statedProfile(page, 'https://pawbook.com').description === 'Booking for dog groomers.', 'description on one line')
 })

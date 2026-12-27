@@ -46,7 +46,7 @@ export function PrivacyPage() {
           </table>
           <p>
             You need a free account to start one. Until you sign in, your website and goal stay in your browser. If you sign up by email, they are also saved with your account until your strategy starts. Your strategy sits behind a private link. Anyone who has the link can view, change or delete it,
-            and the link stays in your own browser's history. We store only a scrambled form of it, so we cannot send it to you again.
+            and the link stays in your own browser's history. We store only a scrambled form of it, so we cannot send it to you again. The strategy also belongs to your account, so you find it under Strategy when you log in, and it is deleted with your account. Messages to the plan chat are sent to OpenAI and not stored. Changes they make are.
           </p>
         </Part>
 
@@ -68,7 +68,8 @@ export function PrivacyPage() {
           <ul className="list-disc space-y-2 pl-5">
             <li>
               <strong className="font-medium text-ink">OpenAI</strong> receives your website's public text and your answers to write the
-              strategy.
+              strategy. It also searches the web for questions your buyers might ask, and for tools, alternatives and places that fit your
+              business. Those questions do not contain your company's name. We then open some of the pages it finds to check them.
             </li>
             <li>
               <strong className="font-medium text-ink">Supabase</strong> stores the data and runs the service.

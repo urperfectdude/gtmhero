@@ -58,6 +58,64 @@ export interface ChatOptions {
   onUsage?: (usage: { model: string; input_tokens: number; output_tokens: number }) => void
 }
 
+export interface SearchAnswer {
+  text: string
+  /** Pages the answer cites, in order, each once. */
+  sources: { url: string; title: string }[]
+}
+
+/** Asks one question with OpenAI's web search. `system` must never say who is asking. */
+export async function searchAnswer(
+  apiKey: string,
+  system: string,
+  question: string,
+  options: { signal?: AbortSignal; maxOutputTokens?: number; maxSearches?: number; onUsage?: (usage: { model: string; input_tokens: number; output_tokens: number; searches: number }) => void } = {},
+): Promise<SearchAnswer> {
+  const res = await fetch(`${OPENAI_API_BASE}/responses`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: CHAT_MODEL,
+      instructions: `${system}\n\n${NO_DASH_RULE}`,
+      input: question,
+      tools: [{ type: 'web_search', search_context_size: 'low' }],
+      tool_choice: 'required',
+      max_tool_calls: options.maxSearches ?? 2,
+      reasoning: { effort: 'low' }, // web search does not accept 'minimal'
+      ...(options.maxOutputTokens ? { max_output_tokens: options.maxOutputTokens } : {}),
+      store: false,
+    }),
+    signal: options.signal,
+  })
+  if (!res.ok) throw new Error(`OpenAI search failed (${res.status}): ${await res.text()}`)
+  const data = await res.json()
+  // deno-lint-ignore no-explicit-any
+  const output: any[] = Array.isArray(data.output) ? data.output : []
+  options.onUsage?.({
+    model: data.model ?? CHAT_MODEL,
+    input_tokens: data.usage?.input_tokens ?? 0,
+    output_tokens: data.usage?.output_tokens ?? 0,
+    searches: output.filter((o) => o.type === 'web_search_call').length,
+  })
+  const parts = output.filter((o) => o.type === 'message').flatMap((o) => o.content ?? []).filter((c) => c.type === 'output_text')
+  const text = stripDashes(parts.map((c) => c.text ?? '').join('\n')).trim()
+  if (!text) throw new Error('OpenAI returned an empty response')
+  const sources = new Map<string, { url: string; title: string }>()
+  for (const a of parts.flatMap((c) => c.annotations ?? [])) {
+    if (a.type !== 'url_citation' || typeof a.url !== 'string') continue
+    try {
+      const url = new URL(a.url)
+      if (url.protocol !== 'https:' && url.protocol !== 'http:') continue
+      url.searchParams.delete('utm_source')
+      url.hash = ''
+      if (!sources.has(url.href)) sources.set(url.href, { url: url.href, title: stripDashes(String(a.title ?? '')).trim() })
+    } catch {
+      // not an address
+    }
+  }
+  return { text, sources: [...sources.values()] }
+}
+
 /** Without `options` the request is the same as it has always been. */
 export async function chatJSON<T>(
   apiKey: string,

@@ -11,7 +11,7 @@ import {
   getCurrentContext,
   getEditsDigest,
 } from '../_shared/context.ts'
-import { resolveOpenAIKey } from '../_shared/keys.ts'
+import { NoOpenAIKeyError, resolveOpenAIKey } from '../_shared/keys.ts'
 import { aiErrorResponse } from '../_shared/errors.ts'
 import {
   DEFAULT_VISUAL_STYLE_ID,
@@ -42,6 +42,15 @@ function stableStringify(value: unknown): string {
       .join(',')}}`
   }
   return JSON.stringify(value)
+}
+
+function changedFields(before: ContextContent, after: ContextContent): string {
+  const a = before as unknown as Record<string, unknown>
+  const b = after as unknown as Record<string, unknown>
+  const changed = [...new Set([...Object.keys(a), ...Object.keys(b)])]
+    .filter((k) => stableStringify(a[k] ?? '') !== stableStringify(b[k] ?? ''))
+    .map((k) => k.replaceAll('_', ' '))
+  return changed.length ? `Changed ${changed.join(', ')}.` : 'Updated the business context.'
 }
 
 /** Sets content.visual_styles to the sanitized list, or removes the key when it would be empty,
@@ -110,8 +119,12 @@ visual_styles is a list of style ids. Echo it verbatim, except: if the edits sho
       } else if (stableStringify(current.content) === stableStringify(newContent)) {
         return jsonResponse({ unchanged: true, version_id: current.versionId })
       } else {
-        const apiKey = await resolveOpenAIKey(admin, user.id)
-        const result = await chatJSON<{ change_summary: string }>(
+        // Saving a profile never requires a key. Without one the summary just names the fields.
+        const apiKey = await resolveOpenAIKey(admin, user.id).catch((err) => {
+          if (err instanceof NoOpenAIKeyError) return null
+          throw err
+        })
+        const result = apiKey === null ? { change_summary: changedFields(current.content, newContent) } : await chatJSON<{ change_summary: string }>(
           apiKey,
           'Compare two versions of a business context and summarize what changed and (if inferable) why, in one short sentence. Return JSON: {"change_summary": "..."}.',
           `PREVIOUS:\n${contextToPrompt(current.content)}\n\nNEW:\n${contextToPrompt(newContent)}\n\nUser note (may be empty): ${body.note ?? ''}`,

@@ -1,5 +1,5 @@
 import { normalizeUrl } from '@/lib/utils'
-import { GOALS, type StrategyAnswers } from './types'
+import { goalText } from './types'
 
 // The private link's token, kept in this browser only. Storage can be unavailable (private mode), in
 // which case the visitor still has the link itself.
@@ -30,7 +30,7 @@ export const lastStrategy = { get: () => read(LAST), set: (token: string | null)
 /** The website and goal from the public form, kept while the visitor signs up or logs in. */
 export interface PendingStart {
   website: string
-  goal: StrategyAnswers['goal']
+  goal: string
   token?: string
   at: number
 }
@@ -41,7 +41,7 @@ export function parsePending(value: unknown): PendingStart | null {
   const website = typeof raw.website === 'string' ? normalizeUrl(raw.website) : null
   if (!website || typeof raw.at !== 'number' || Date.now() - raw.at > PENDING_DAYS * 86_400_000) return null
   const token = typeof raw.token === 'string' && /^[A-Za-z0-9_-]{43}$/.test(raw.token) ? raw.token : undefined
-  return { website, goal: GOALS.find((g) => g.id === raw.goal)?.id ?? null, token, at: raw.at }
+  return { website, goal: goalText(raw.goal), token, at: raw.at }
 }
 // Also in memory, for browsers without storage.
 let pendingInMemory: PendingStart | null = null
@@ -61,16 +61,31 @@ export const pendingStart = {
 
 /** The goal, offered as the first brief when planning a month. */
 export const monthGoal = {
-  get: () => GOALS.find((g) => g.id === read(GOAL))?.label ?? '',
-  set: (goal: StrategyAnswers['goal']) => write(GOAL, goal),
+  get: () => goalText(read(GOAL)),
+  set: (goal: string | null) => write(GOAL, goal),
 }
 
 /** Answers typed but not submitted, kept for this tab. */
 export const answersKey = (token: string) => `gtmhero.answers.${token.slice(0, 8)}`
 
+/** Finished tasks of the first week, by their text. Kept in this browser only. */
+const doneKey = (token: string) => `gtmhero.done.${token.slice(0, 8)}`
+export const doneTasks = {
+  get: (token: string): string[] => {
+    try {
+      const saved: unknown = JSON.parse(read(doneKey(token)) ?? '[]')
+      return Array.isArray(saved) ? saved.filter((t) => typeof t === 'string') : []
+    } catch {
+      return []
+    }
+  },
+  set: (token: string, tasks: string[]) => write(doneKey(token), tasks.length ? JSON.stringify(tasks) : null),
+}
+
 /** After a delete, nothing about the strategy stays in this browser. */
 export function forgetStrategy(token: string) {
   for (const stored of [lastStrategy, carriedStrategy]) if (stored.get() === token) stored.set(null)
+  doneTasks.set(token, [])
   try {
     sessionStorage.removeItem(answersKey(token))
   } catch {

@@ -18,7 +18,7 @@ import { validateLogoFile } from './validation'
 import { LOGO_SOFT_CAP, type BrandLogo } from './types'
 
 /** Shared list/upload/mark-active/delete UI — mounted, unmodified, from the
- * Context page, the Settings page, and the onboarding Review step. `compact`
+ * Context page and the Settings page. `compact`
  * only affects visual density; behavior is identical everywhere. */
 export function BrandAssetsPanel({ compact }: { compact?: boolean }) {
   const logos = useBrandLogos()
@@ -93,7 +93,7 @@ export function BrandAssetsPanel({ compact }: { compact?: boolean }) {
         )
       ) : logos.data.length === 0 ? (
         <p className="mb-4 text-sm text-body">
-          No logos yet. Upload one or extract one from your website during onboarding.
+          No logos yet. Upload one here.
         </p>
       ) : (
         <ul className="mb-4 space-y-3">

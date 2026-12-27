@@ -453,6 +453,32 @@ backups for a time; emails already exchanged are deleted on request. This is a d
 4. Where `VITE_STRATEGY_URL` is not set, onboarding opens at the key step with the website filled in and reads it after the key. The
    goal prefills the first month brief.
 
+## Accounts and plan chat (added 2026-12-27)
+
+Migration `20261231000001`. **Accounts:** `gtm_strategies.user_id` is the account that started it. `mine` lists them (`/strategies`, in
+the menu), and the owner opens one by its id while logged in. The private link works as before and its token is still only stored as a
+hash. **Chat** (`worker/strategy/chat.ts`, `PlanChat.tsx`): one synchronous AI call per message on the owner's key, at most
+`gtm_settings.chat_limit` per strategy, one at a time, failed ones not counted. Changed parts pass the same checks as the first
+writing, and the last change can be undone. A full update writes the plan again, without chat changes.
+
+## Review and live research (added 2026-12-27)
+
+Migration `20261230000001`. **Review:** after `understand` a new strategy waits in state `review`. The visitor checks the details and
+the goal on one page (`StrategyReview.tsx`, which is the onboarding review), can have the site read again twice (the kept copy is
+deleted first), and `approve` starts the writing. For a new account the same click saves the business profile. A member's existing
+profile is left alone. **Research** (`worker/strategy/research.ts`): two stages after the AI search report. `research` asks one question
+per tool job (four, chosen by `focus`), one for alternatives and one for places. `compare` sorts the answers, then code checks them:
+a name or price that is not in its answer is dropped, an address becomes a link only when the answer gives it and it carries or shows
+the name (else the button is a search), and without a budget a tool with a free plan wins over a paid one. The 90-day plan and first
+week build on the result. Made once per strategy. Off switch: `gtm_settings.research`.
+
+## AI search report (added 2026-12-27)
+
+Two stages between focus and plan (`worker/strategy/report.ts`, migration `20261229000001`). `search`: five buyer questions through
+OpenAI web search, plus robots.txt and a page review, at the same time. `report`: rivals, topics, sources and outreach. Each job has
+one retry, and a failed job leaves its part empty. Code counts mentions and checks quotes, names and addresses. The report is made
+once and reused by updates. Off switch: `gtm_settings.search_report`. Not included: tracking over time, bot visit counts, other AIs.
+
 ## Landing page
 
 **Positioning changed by the user on 2026-12-27: advertise gtmhero as SaaS, and sell the AI-enabled, outcome-based service as the

@@ -29,13 +29,14 @@ import { pinnedFetch, type PinnedResponse, type VettedTarget } from '../_shared/
 const PER_LOGO_BYTES = 3 * 1024 * 1024 // one candidate image's fetch cap
 const TOTAL_LOGO_BYTES = 6 * 1024 * 1024 // across every candidate tried this call
 export const LOGO_BUDGET_MS = 20_000 // wall-clock budget for this whole pass
-const MAX_LOGO_CANDIDATES_TRIED = 4
+const MAX_LOGO_CANDIDATES_TRIED = 5
 const LOGO_FETCH_TIMEOUT_MS = 15_000
 const MAX_LOGO_REDIRECTS = 3
 const USER_AGENT = "Mozilla/5.0 (compatible; gtmhero-bot/1.0; +onboarding brand asset extraction)"
 
 const ALLOWED_LOGO_CONTENT_TYPES = [
   'image/png',
+  'image/svg+xml', // the most common format for a site's own logo. The browser turns it into a PNG.
   'image/jpeg',
   'image/jpg',
   'image/webp',
@@ -174,7 +175,8 @@ export function rankLogoCandidates(pages: { url: string; html: string }[]): Logo
       ordered.push({ url, source })
     }
   }
-  addAll(headerLogos.map((c) => c.url), 'img_logo')
+  // Two at most, so a header full of product logos leaves room for the site's own icon.
+  addAll(headerLogos.slice(0, 2).map((c) => c.url), 'img_logo')
   addAll(linkIcons.map((c) => c.url), 'link_icon')
   addAll(ogImages, 'og_image')
   addAll(imgLogos.map((c) => c.url), 'img_logo')
@@ -550,6 +552,12 @@ export async function sampleDominantColors(bytes: Uint8Array, mimeType: string):
   } catch {
     return []
   }
+}
+
+/** Colours written in an SVG logo, without white and black. */
+export function svgColors(bytes: Uint8Array): string[] {
+  const found = new TextDecoder().decode(bytes).match(new RegExp(COLOR_LITERAL_RE)) ?? []
+  return dedupeColors(found.map(normalizeColor).filter((c): c is string => !!c && !WHITE_BLACK.has(c))).slice(0, 6)
 }
 
 // ---------------------------------------------------------------------------

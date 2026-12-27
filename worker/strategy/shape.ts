@@ -2,12 +2,14 @@
 // src/lib/types.ts. Edit the shared block in both files.
 // BEGIN GTM_SHARED (identical in worker/strategy/shape.ts and
 // src/features/strategy/types.ts, checked by scripts/check-shared-sync.sh)
-export const GOALS = [
-  { id: 'first_customers', label: 'Get first customers' },
-  { id: 'more_leads', label: 'Get more leads' },
-  { id: 'launch', label: 'Launch something new' },
-  { id: 'keep_customers', label: 'Keep and grow current customers' },
-] as const
+export const GOAL_IDEAS = ['Get first customers', 'Get more leads', 'Launch something new', 'Keep and grow current customers']
+export const GOAL_MAX = 300
+const OLD_GOALS = ['first_customers', 'more_leads', 'launch', 'keep_customers']
+/** A goal in the visitor's own words, on one line, or ''. Goals saved when they were fixed options become their text. */
+export function goalText(value: unknown): string {
+  if (typeof value !== 'string') return ''
+  return GOAL_IDEAS[OLD_GOALS.indexOf(value)] ?? value.replace(/\s+/g, ' ').trim().slice(0, GOAL_MAX)
+}
 export const CUSTOMER_COUNTS = [
   { id: 'none', label: 'None yet' },
   { id: '1_10', label: '1 to 10' },
@@ -29,7 +31,8 @@ export const MONTHLY_BUDGETS = [
 
 /** Null means "Not sure" or skipped. */
 export interface StrategyAnswers {
-  goal: (typeof GOALS)[number]['id'] | null
+  /** Free text. '' when not sure. */
+  goal: string
   customers: (typeof CUSTOMER_COUNTS)[number]['id'] | null
   hours: (typeof WEEKLY_HOURS)[number]['id'] | null
   budget: (typeof MONTHLY_BUDGETS)[number]['id'] | null
@@ -39,6 +42,7 @@ export interface StrategyAnswers {
 export const TRIED_MAX = 600
 export const DESCRIPTION_MAX = 1200
 export const CORRECTION_MAX = 600
+export const CHAT_MAX = 500
 
 /** The follow-up opt-in. Bump the version whenever the wording changes. */
 export const SHARE_CONSENT = {
@@ -70,7 +74,7 @@ export interface StrategyResult {
   pricing_test: string | null
   content_pillars: string[]
   phases: { days: '1-30' | '31-60' | '61-90'; goal: string; actions: { text: string; owner: string }[]; move_on_when: string }[]
-  week: { minutes_available: number; hours_assumed: boolean; tasks: { task: string; minutes: number; done_when: string }[] }
+  week: { minutes_available: number; hours_assumed: boolean; tasks: { task: string; minutes: number; done_when: string; /** Position in drafts of the text this task uses. */ draft?: number }[] }
   how_to: { channel: string; steps: string[]; checklist: string[] }[]
   drafts: { channel: string; title: string; body: string }[]
   metrics: { name: string; how_to_count: string; starting_guess: string }[]
@@ -78,26 +82,85 @@ export interface StrategyResult {
   short_version: { focus_on: string; main_channel: string; do_first: string }
 }
 
-export type Stage = 'crawl' | 'understand' | 'focus' | 'plan' | 'week'
+/** What AI search says about the business now, and what to do next. Null parts could not be checked. */
+export interface SearchReport {
+  checked_on: string
+  /** The name we looked for. */
+  name: string
+  recommend: {
+    questions: { question: string; named: boolean; instead: string[]; on_site: string | null }[]
+    win_first: { question: string; how: string } | null
+    topics: string[]
+  } | null
+  site: {
+    robots: 'found' | 'none' | 'unknown'
+    bots: { name: string; used_by: string; allowed: boolean | null }[]
+    robots_fix: string | null
+    strengths: string[]
+    fixes: { page_url: string; problem: string; change: string; wording: string }[]
+  } | null
+  trust: {
+    sources: { url: string; title: string; host: string; own: boolean }[]
+    improve: { page_url: string; how: string } | null
+    /** checked: we opened the page and did not find the name. */
+    outreach: { url: string; host: string; checked: boolean; why: string; message: string }[]
+  } | null
+}
+
+/** What live research found. A null url could not be confirmed, so the page offers a search instead. */
+export interface Research {
+  checked_on: string
+  tools: {
+    job: string
+    /** Position in options of the one to use. */
+    pick: number
+    why: string
+    options: { name: string; url: string | null; best_for: string; price: string; free: boolean | null; limit: string }[]
+  }[]
+  rivals: { name: string; url: string | null; price: string; strength: string; angle: string }[]
+  places: { name: string; url: string | null; how: string }[]
+}
+
+export type Stage = 'crawl' | 'understand' | 'focus' | 'search' | 'report' | 'research' | 'compare' | 'plan' | 'week'
 
 /** What the page gets for a valid private link. */
 export interface StrategyView {
   website: string
   site_state: 'pending' | 'ok' | 'unreadable'
-  state: 'questions' | 'writing' | 'ready' | 'failed' | 'refused'
+  /** review: we have read the site, and wait for the visitor to approve the details and the goal. */
+  state: 'questions' | 'review' | 'writing' | 'ready' | 'failed' | 'refused'
+  /** false until then. */
+  reviewed: boolean
   /** The stage running now or due next, while there is work to do. */
   stage: Stage | null
   answers: StrategyAnswers | null
   description: string | null
   corrections: Corrections
+  /** What we understood, for the review. */
+  draft: StrategyResult['understood'] | null
   result: StrategyResult | null
+  search_report: SearchReport | null
+  research: Research | null
   social_links: string[]
   error_code: string | null
   updates_left: number
   retries_left: number
   recrawls_left: number
+  chats_left: number
+  /** The last chat change can be taken back. */
+  can_undo: boolean
   sharing: boolean
   checkins_available: boolean
   expires_at: string
+}
+
+/** One line in the list of the member's own strategies. */
+export interface StrategySummary {
+  id: string
+  website: string
+  company: string | null
+  goal: string
+  state: StrategyView['state']
+  created_at: string
 }
 // END GTM_SHARED

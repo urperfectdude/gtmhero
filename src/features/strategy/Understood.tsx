@@ -87,7 +87,7 @@ export function Understood({ token, view, result }: { token: string; view: Strat
   const updatesLeft = (
     <p className="text-sm text-body">
       {view.updates_left > 0
-        ? `${view.updates_left} of 2 updates left. Your current strategy stays until the new one is ready.`
+        ? `${view.updates_left} of 2 updates left. Your current strategy stays until the new one is ready. An update writes the plan again, without changes made in the chat.`
         : 'Both updates are used. You can still save edits, and they carry over to the content tool.'}
     </p>
   )

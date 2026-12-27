@@ -46,6 +46,11 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
 )
 Select.displayName = 'Select'
 
+/** One frame around a field and its button. The control inside uses `bareField`, and the frame shows its focus. */
+export const fieldFrame =
+  'rounded-xl border border-control bg-white p-1.5 transition-[border-color,box-shadow] duration-300 focus-within:border-ink focus-within:shadow-[0_0_0_4px_var(--color-accent-100)] has-aria-invalid:border-danger'
+export const bareField = 'border-0 bg-transparent focus-visible:outline-none sm:text-base'
+
 const labelClass = 'mb-1.5 flex flex-wrap items-center gap-x-2 text-sm font-medium text-ink'
 
 export function Label({ className, ...props }: React.LabelHTMLAttributes<HTMLLabelElement>) {
@@ -56,6 +61,7 @@ export function Label({ className, ...props }: React.LabelHTMLAttributes<HTMLLab
  * (button rows, panels): the ids are not passed down, or every nested input would share one. */
 export function FieldGroup({
   label,
+  labelHidden,
   hint,
   error,
   optional,
@@ -65,6 +71,8 @@ export function FieldGroup({
   children,
 }: {
   label: string
+  /** Only for screen readers, where the text around the field already says it. */
+  labelHidden?: boolean
   hint?: string
   error?: string | null
   optional?: boolean
@@ -97,7 +105,7 @@ export function FieldGroup({
           {labelText}
         </p>
       ) : (
-        <Label htmlFor={id}>{labelText}</Label>
+        <Label htmlFor={id} className={labelHidden ? 'sr-only' : undefined}>{labelText}</Label>
       )}
       <FieldContext.Provider value={group ? null : { id, describedBy, invalid: !!error }}>{children}</FieldContext.Provider>
       {hint && (

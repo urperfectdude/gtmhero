@@ -6,6 +6,10 @@ import type { Stage } from './types'
 const STEPS: { label: string; stages: Stage[] }[] = [
   { label: 'Reading your site', stages: ['crawl', 'understand'] },
   { label: 'Choosing your focus', stages: ['focus'] },
+  { label: 'Asking AI about your market', stages: ['search'] },
+  { label: 'Writing your AI search report', stages: ['report'] },
+  { label: 'Researching tools, rivals and places', stages: ['research'] },
+  { label: 'Comparing what we found', stages: ['compare'] },
   { label: 'Planning your 90 days', stages: ['plan'] },
   { label: 'Writing your first week', stages: ['week'] },
 ]

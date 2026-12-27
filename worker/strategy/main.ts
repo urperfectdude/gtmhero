@@ -11,19 +11,22 @@ import { corsHeaders, jsonResponse } from '../../supabase/functions/_shared/cors
 import { adminClient, requireUser } from '../../supabase/functions/_shared/supabase.ts'
 import { chatJSON } from '../../supabase/functions/_shared/openai.ts'
 import { CrawlError, crawlSite } from '../../supabase/functions/_shared/crawl.ts'
+import { findings, reportStage, type SearchPart, searchStage, type Usage as SearchUsage } from './report.ts'
+import { compareStage, researchFindings, type ResearchPart, researchStage } from './research.ts'
+import { applyChat, CHAT_SYSTEM, chatPrompt, parseTurns } from './chat.ts'
 import { ownerKey } from './ownerKey.ts'
 import { clientAddress, hmacHex, sha256Hex, siteKey } from './identity.ts'
 import {
-  assemble, checkFocus, checkPlan, checkUnderstand, checkWeek, type FocusPart, type PlanPart, RefusedError,
+  applyCorrections, assemble, checkFocus, checkPlan, checkUnderstand, checkWeek, type FocusPart, type PlanPart, RefusedError,
   type Sources, type UnderstandPart, weekMinutes,
 } from './check.ts'
 import {
-  type Brief, FOCUS_SYSTEM, focusPrompt, type Page, PLAN_SYSTEM, planPrompt, strategyText, UNDERSTAND_SYSTEM,
+  type Brief, factsBlock, FOCUS_SYSTEM, focusPrompt, type Page, PLAN_SYSTEM, planPrompt, strategyText, UNDERSTAND_SYSTEM,
   understandPrompt, WEEK_SYSTEM, weekPrompt,
 } from './prompts.ts'
 import {
-  CORRECTION_MAX, type Corrections, CUSTOMER_COUNTS, DESCRIPTION_MAX, GOALS, MONTHLY_BUDGETS, SHARE_CONSENT, type Stage,
-  type StrategyAnswers, type StrategyView, TRIED_MAX, UNDERSTOOD_FIELDS, WEEKLY_HOURS,
+  CHAT_MAX, CORRECTION_MAX, type Corrections, CUSTOMER_COUNTS, DESCRIPTION_MAX, goalText, MONTHLY_BUDGETS, type Research, type SearchReport, SHARE_CONSENT, type Stage,
+  type StrategyAnswers, type StrategySummary, type StrategyView, TRIED_MAX, UNDERSTOOD_FIELDS, WEEKLY_HOURS,
 } from './shape.ts'
 
 // Checked at start, so a wrong setup fails the deploy and not a visitor.
@@ -45,6 +48,8 @@ const MAX_OUTPUT_TOKENS = 8_000 // reasoning included
 const MAX_BODY_CHARS = 20_000
 const MIN_ANSWER_DELAY_MS = 4_000
 const MIN_DESCRIPTION = 40
+const CHAT_TIMEOUT_MS = 45_000 // the visitor waits for the answer, and a proxy may give up after 60 s
+const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 const TOKEN = /^[A-Za-z0-9_-]{43}$/ // 32 random bytes, base64url
 const EMAIL = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;.]{2,}$/
 
@@ -61,6 +66,9 @@ const MESSAGES = {
   invalid_email: [400, 'That does not look like an email address.'],
   describe: [422, 'Describe your business in 2 to 4 sentences first.'],
   no_updates: [409, 'Both updates are used. Your edits are saved.'],
+  chat_limit: [429, 'You have used all the messages for this plan. You can still edit the details and update it.'],
+  chat_busy: [409, 'Your last message is still being answered.'],
+  chat_failed: [502, 'That did not work. Try again.'],
   no_retries: [409, 'This strategy has used all its retries. Start a new one.'],
   no_recrawls: [409, 'We tried this site several times. Describe your business instead.'],
   bad_state: [409, 'That is not possible right now. Refresh the page and try again.'],
@@ -108,7 +116,7 @@ async function visitorCapText(): Promise<string | undefined> {
 }
 
 const COLUMNS =
-  'id, website, site_state, state, answers, description, corrections, pending, result, social_links, error_code, updates_used, retries_used, recrawls_used, lease_stage, lease_until, created_at, expires_at, gtm_leads(strategy_id)'
+  'id, website, site_state, state, answers, description, corrections, pending, result, search_report, research, reviewed, social_links, error_code, updates_used, retries_used, recrawls_used, chats_used, undo_result, lease_stage, lease_until, created_at, expires_at, gtm_leads(strategy_id)'
 
 // deno-lint-ignore no-explicit-any
 async function load(tokenHash: string): Promise<any> {
@@ -124,8 +132,9 @@ async function load(tokenHash: string): Promise<any> {
 }
 
 // deno-lint-ignore no-explicit-any
-function toView(row: any): StrategyView {
-  const next = (['understand', 'focus', 'plan', 'week'] as const).find((s) => !(s in row.pending)) ?? 'week'
+function toView(row: any, chatLimit: number): StrategyView {
+  const next = (['understand', 'focus', ...(row.search_report ? [] : ['search', 'report'] as const), ...(row.research ? [] : ['research', 'compare'] as const), 'plan', 'week'] as const)
+    .find((s) => !(s in row.pending)) ?? 'week'
   const leased = row.lease_until && new Date(row.lease_until) > new Date() ? (row.lease_stage as Stage) : null
   const waiting: Stage | null =
     row.state === 'writing' ? (row.site_state === 'pending' ? 'crawl' : next) : row.state === 'questions' && row.site_state === 'pending' ? 'crawl' : null
@@ -133,16 +142,22 @@ function toView(row: any): StrategyView {
     website: row.website,
     site_state: row.site_state,
     state: row.state,
+    reviewed: row.reviewed,
     stage: leased ?? waiting,
     answers: row.answers,
     description: row.description,
     corrections: row.corrections,
+    draft: row.state === 'review' ? row.pending.understand?.understood ?? null : null,
     result: row.result,
+    search_report: row.search_report,
+    research: row.research,
     social_links: row.social_links,
     error_code: row.error_code,
     updates_left: 2 - row.updates_used,
     retries_left: 3 - row.retries_used,
     recrawls_left: 2 - row.recrawls_used,
+    chats_left: Math.max(0, chatLimit - row.chats_used),
+    can_undo: !!row.undo_result && row.state === 'ready',
     // One-to-one, so PostgREST gives an object; older versions give a list.
     sharing: Array.isArray(row.gtm_leads) ? row.gtm_leads.length > 0 : !!row.gtm_leads,
     checkins_available: false, // part 2
@@ -160,19 +175,18 @@ interface Claim {
   answers: StrategyAnswers | null
   description: string | null
   corrections: Corrections
-  pending: { understand?: UnderstandPart; focus?: FocusPart; plan?: PlanPart }
+  pending: { understand?: UnderstandPart; focus?: FocusPart; search?: SearchPart; research?: ResearchPart; plan?: PlanPart }
+  search_report: SearchReport | null
+  research: Research | null
   pages: Page[] | null
   reasoning_effort: string | null
 }
-interface Usage {
+interface Usage extends Partial<SearchUsage> {
   stage: Stage
   ms: number
-  model?: string
-  input_tokens?: number
-  output_tokens?: number
 }
 
-const NO_ANSWERS: StrategyAnswers = { goal: null, customers: null, hours: null, budget: null, tried: '' }
+const NO_ANSWERS: StrategyAnswers = { goal: '', customers: null, hours: null, budget: null, tried: '' }
 
 /** Stages running now, so a restart can wait for them. */
 const running = new Set<Promise<void>>()
@@ -232,7 +246,7 @@ async function think(claim: Claim, stage: Exclude<Stage, 'crawl'>, usage: Usage)
   const sources: Sources = {
     website: claim.website,
     pages: claim.pages ?? [],
-    visitorText: [brief.answers.tried, brief.description ?? '', ...Object.values(brief.corrections), answerLabels(brief.answers)].join('\n'),
+    visitorText: [goalText(brief.answers.goal), brief.answers.tried, brief.description ?? '', ...Object.values(brief.corrections), answerLabels(brief.answers)].join('\n'),
     corrections: brief.corrections,
   }
   const signal = AbortSignal.timeout(AI_TIMEOUT_MS)
@@ -247,14 +261,24 @@ async function think(claim: Claim, stage: Exclude<Stage, 'crawl'>, usage: Usage)
   const { understand, focus, plan } = claim.pending
   if (stage === 'understand') return checkUnderstand(await ask(UNDERSTAND_SYSTEM, understandPrompt(brief, sources.pages)), sources)
   if (!understand) throw new Error('missing stage')
-  if (stage === 'focus') return checkFocus(await ask(FOCUS_SYSTEM, focusPrompt(brief, understand)), sources)
+  const company = understand.understood.company_name.text
+  if (stage === 'focus') return checkFocus(await ask(FOCUS_SYSTEM, focusPrompt(brief, understand)), sources, company)
   if (!focus) throw new Error('missing stage')
-  if (stage === 'plan') return checkPlan(await ask(PLAN_SYSTEM, planPrompt(brief, understand, focus)), sources)
+  if (stage === 'search' || stage === 'report' || stage === 'research' || stage === 'compare') {
+    const spent: SearchUsage = Object.assign(usage, { calls: 0, searches: 0, input_tokens: 0, output_tokens: 0 })
+    if (stage === 'research') return await researchStage(key, understand, focus, spent)
+    if (stage === 'compare') return await compareStage(key, { part: claim.pending.research, brief, understand, focus, sources, name: company }, spent)
+    if (stage === 'search') return await searchStage(key, claim.website, focus.buyer_questions ?? [], sources, spent)
+    if (!claim.pending.search) throw new Error('missing stage')
+    return await reportStage(key, { search: claim.pending.search, sources, name: company, facts: factsBlock(understand) }, spent)
+  }
+  const found = [researchFindings(claim.research), findings(claim.search_report)].filter(Boolean).join('\n')
+  if (stage === 'plan') return checkPlan(await ask(PLAN_SYSTEM, planPrompt(brief, understand, focus, found)), sources)
   if (!plan) throw new Error('missing stage')
-  const prompt = weekPrompt(brief, understand, focus, plan, weekMinutes(brief.answers).minutes)
+  const prompt = weekPrompt(brief, understand, focus, plan, weekMinutes(brief.answers).minutes, found)
   const week = checkWeek(await ask(WEEK_SYSTEM, prompt), sources, brief.answers)
   const result = assemble(understand, focus, plan, week)
-  return { result, text: strategyText(result, brief) }
+  return { result, text: strategyText(result, brief, found) }
 }
 
 /** Chosen answers count as something the visitor said, so their figures may be repeated. */
@@ -279,7 +303,7 @@ function parseAnswers(value: unknown): StrategyAnswers {
   const raw = (value && typeof value === 'object' ? value : {}) as Body
   const pick = (options: readonly { id: string }[], v: unknown) => (options.some((o) => o.id === v) ? v : null)
   return {
-    goal: pick(GOALS, raw.goal),
+    goal: goalText(raw.goal),
     customers: pick(CUSTOMER_COUNTS, raw.customers),
     hours: pick(WEEKLY_HOURS, raw.hours),
     budget: pick(MONTHLY_BUDGETS, raw.budget),
@@ -309,32 +333,103 @@ async function save(id: string, values: Record<string, unknown>, state: string[]
 
 // ── Actions ───────────────────────────────────────────────────────────────────────────────────────
 
+const signedIn = (req: Request) =>
+  requireUser(req, admin).catch(() => {
+    throw new Refusal('signed_out')
+  })
+
+/** The private link holds a token. Its owner can also open it by its id, while logged in. */
+async function tokenHashOf(req: Request, token: unknown): Promise<string> {
+  if (typeof token !== 'string') throw new Refusal('not_available')
+  if (TOKEN.test(token)) return await sha256Hex(token)
+  if (!ID.test(token)) throw new Refusal('not_available')
+  const user = await signedIn(req)
+  const { data, error } = await admin.from('gtm_strategies').select('token_hash').eq('id', token).eq('user_id', user.id).maybeSingle()
+  if (error) throw new Error(`owner: ${error.code}`)
+  if (!data) throw new Refusal('not_available')
+  return data.token_hash
+}
+
+/** The member's own strategies, newest first. `token` is the one started in this browser: one from
+ * before strategies belonged to accounts is added to theirs. */
+async function mine(req: Request, token: unknown): Promise<StrategySummary[]> {
+  const user = await signedIn(req)
+  if (typeof token === 'string' && TOKEN.test(token)) {
+    const { error } = await admin.from('gtm_strategies').update({ user_id: user.id }).eq('token_hash', await sha256Hex(token)).is('user_id', null)
+    if (error) throw new Error(`adopt: ${error.code}`)
+  }
+  const { data, error } = await admin.from('gtm_strategies')
+    .select('id, website, state, created_at, goal:answers->>goal, company:result->understood->company_name->>text, corrected:corrections->>company_name')
+    .eq('user_id', user.id).gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false }).limit(50)
+  if (error) throw new Error(`mine: ${error.code}`)
+  // deno-lint-ignore no-explicit-any
+  return data.map(({ corrected, company, goal, ...row }: any) => ({ ...row, company: corrected || company || null, goal: goal ?? '' }))
+}
+
+async function view(tokenHash: string): Promise<StrategyView> {
+  const [row, { data }] = await Promise.all([load(tokenHash), admin.from('gtm_settings').select('chat_limit').maybeSingle()])
+  return toView(row, data?.chat_limit ?? 0)
+}
+
+// deno-lint-ignore no-explicit-any
+async function chat(row: any, body: Body): Promise<string> {
+  const key = ownerKey()
+  if (!key) throw new Refusal('not_configured')
+  const message = typeof body.message === 'string' ? body.message.trim().slice(0, CHAT_MAX) : ''
+  if (!message) throw new Refusal('bad_request')
+  await rpcOk('gtm_chat_begin', { p_id: row.id })
+  let usage: unknown = null
+  const end = (failed: boolean, result: unknown = null, text: string | null = null) =>
+    rpc<boolean>('gtm_chat_end', { p_id: row.id, p_failed: failed, p_result: result, p_text: text, p_usage: usage })
+  const startedAt = Date.now()
+  try {
+    // Read again: another message may have changed it since.
+    const { data: current, error } = await admin.from('gtm_strategies').select('result').eq('id', row.id).single()
+    if (error) throw new Error(`chat: ${error.code}`)
+    const brief: Brief = { website: row.website, answers: row.answers ?? NO_ANSWERS, description: row.description, corrections: row.corrections }
+    const sources: Sources = { website: row.website, pages: [], visitorText: '', corrections: {} }
+    const answer = await chatJSON<unknown>(key, CHAT_SYSTEM, chatPrompt(current.result, brief, parseTurns(body.turns), message), {
+      signal: AbortSignal.timeout(CHAT_TIMEOUT_MS), maxOutputTokens: MAX_OUTPUT_TOKENS, reasoningEffort: 'low', onUsage: (u) => (usage = u),
+    })
+    const { reply, result } = applyChat(answer, current.result, brief, sources, message)
+    const found = [researchFindings(row.research), findings(row.search_report)].filter(Boolean).join('\n')
+    const saved = await end(false, result, result && strategyText(result, brief, found))
+    console.log(JSON.stringify({ strategy: row.id, stage: 'chat', code: 'ok', changed: !!result, ms: Date.now() - startedAt, saved }))
+    return saved ? reply : 'Your plan is being updated, so I could not change it. Try again when it is ready.'
+  } catch {
+    await end(true).catch(() => undefined) // the message is free again after a minute at the latest
+    console.log(JSON.stringify({ strategy: row.id, stage: 'chat', code: 'failed', ms: Date.now() - startedAt }))
+    throw new Refusal('chat_failed')
+  }
+}
+
 async function handle(req: Request, body: Body): Promise<Response> {
+  if (body.action === 'mine') return jsonResponse(await mine(req, body.token))
   const token = body.token
-  if (typeof token !== 'string' || !TOKEN.test(token)) throw new Refusal('not_available')
-  const tokenHash = await sha256Hex(token)
+  const tokenHash = await tokenHashOf(req, token)
 
   if (body.action === 'start') {
+    if (!TOKEN.test(token as string)) throw new Refusal('bad_request')
     const secret = Deno.env.get('GTM_HASH_SECRET')
     if (!ownerKey() || !secret) throw new Refusal('not_configured')
     if (body.company_fax) throw new Refusal('bad_request') // hidden trap field, only bots fill it in
     const { url, key } = website(body.website)
     // The owner pays for every strategy, so starting one needs an account.
-    await requireUser(req, admin).catch(() => {
-      throw new Refusal('signed_out')
-    })
+    const user = await signedIn(req)
     const answer = await rpc<string>('gtm_start', {
       p_token_hash: tokenHash, p_website: url, p_site_key: key, p_visitor_hash: await hmacHex(secret, `visitor:${clientAddress(req)}`),
     })
     if (answer === 'visitor_cap') throw new Refusal(answer, await visitorCapText())
     if (answer !== 'ok' && answer !== 'exists') throw new Refusal(answer as Code)
+    const { error } = await admin.from('gtm_strategies').update({ user_id: user.id }).eq('token_hash', tokenHash).is('user_id', null)
+    if (error) throw new Error(`start: ${error.code}`)
     await advance(tokenHash)
     return jsonResponse({ ok: true })
   }
 
   if (body.action === 'get') {
     await advance(tokenHash)
-    return jsonResponse(toView(await load(tokenHash)))
+    return jsonResponse(await view(tokenHash))
   }
 
   const row = await load(tokenHash)
@@ -346,6 +441,20 @@ async function handle(req: Request, body: Body): Promise<Response> {
       if (description && description.length < MIN_DESCRIPTION) throw new Refusal('describe')
       await save(row.id, { answers: parseAnswers(body.answers), description: description || null }, ['questions'])
       await rpcOk('gtm_begin_run', { p_id: row.id, p_kind: 'first' })
+      break
+    }
+    case 'approve': {
+      if (!ownerKey()) throw new Refusal('not_configured')
+      const understand = row.pending.understand as UnderstandPart | undefined
+      if (row.state !== 'review' || !understand) throw new Refusal('bad_state')
+      const corrections = parseCorrections(body.corrections, row.corrections)
+      await save(row.id, {
+        corrections,
+        answers: { ...NO_ANSWERS, ...row.answers, ...(typeof body.goal === 'string' ? { goal: goalText(body.goal) } : {}) },
+        pending: { ...row.pending, understand: applyCorrections(understand, corrections) },
+        reviewed: true,
+        state: 'writing',
+      }, ['review'])
       break
     }
     case 'recrawl': {
@@ -361,6 +470,17 @@ async function handle(req: Request, body: Body): Promise<Response> {
         await rpcOk('gtm_begin_run', { p_id: row.id, p_kind: 'update' })
       }
       break
+    case 'chat': {
+      const reply = await chat(row, body)
+      return jsonResponse({ reply, view: await view(tokenHash) })
+    }
+    case 'undo': {
+      if (!row.undo_result) throw new Refusal('bad_state')
+      const brief: Brief = { website: row.website, answers: row.answers ?? NO_ANSWERS, description: row.description, corrections: row.corrections }
+      const found = [researchFindings(row.research), findings(row.search_report)].filter(Boolean).join('\n')
+      await save(row.id, { result: row.undo_result, result_text: strategyText(row.undo_result, brief, found), undo_result: null }, ['ready'])
+      break
+    }
     case 'retry':
       if (!ownerKey()) throw new Refusal('not_configured')
       await rpcOk('gtm_begin_run', { p_id: row.id, p_kind: 'retry' })
@@ -386,7 +506,7 @@ async function handle(req: Request, body: Body): Promise<Response> {
       throw new Refusal('bad_request')
   }
   await advance(tokenHash)
-  return jsonResponse(toView(await load(tokenHash)))
+  return jsonResponse(await view(tokenHash))
 }
 
 /** Reads the body without ever holding much more than the limit (a character is at most 4 bytes). */
