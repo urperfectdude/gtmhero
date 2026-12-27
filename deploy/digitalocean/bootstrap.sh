@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# One-time setup of the worker droplet (Ubuntu 24.04). Run as root. Safe to re-run.
+# One-time setup of a NEW, dedicated worker droplet (Ubuntu 24.04). Run as root. Safe to re-run.
+# Do NOT run on a droplet shared with other apps: it changes the firewall and SSH login.
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 

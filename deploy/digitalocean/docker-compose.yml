@@ -9,7 +9,10 @@ services:
     restart: unless-stopped
     stop_grace_period: 60s
     env_file: worker.env
-    mem_limit: 700m
+    # The droplet is shared with other apps: stay small and never starve them.
+    mem_limit: 400m
+    memswap_limit: 600m
+    cpus: 0.5
     logging:
       driver: json-file
       options:

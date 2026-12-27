@@ -16,7 +16,6 @@ cd /opt/gtmhero/deploy/digitalocean
 test -f worker.env || { echo "Missing worker.env. Copy worker.env.example and fill it in."; exit 1; }
 chmod 600 worker.env
 docker compose up -d --build
-docker image prune -f >/dev/null
 sleep 5
 docker compose ps
 docker compose logs --tail 20 worker'
