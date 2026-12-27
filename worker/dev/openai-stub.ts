@@ -5,6 +5,7 @@
 // Control endpoints (local only):
 //   POST /__fail  {"status": 429|500|401|400, "body": "...", "count": n}  fail the next n AI calls
 //   POST /__delay {"ms": n, "chat_ms": n}                              image / chat delay (default 3000 / 300)
+//   POST /__gtm   {"mode": "ok"|"lies"|"broken"|"empty"|"refuse"}        answers for the free strategy prompts
 //   GET  /__log                                                         calls with start/end + key last four
 //   POST /__reset                                                       clear failures, delay and log
 const PORT = Number(Deno.env.get('STUB_PORT') ?? 8787)
@@ -24,6 +25,7 @@ interface LogEntry {
 let imageDelay = DEFAULT_IMAGE_DELAY
 let chatDelay = DEFAULT_CHAT_DELAY
 let failure: { status: number; body: string; count: number } | null = null
+let gtmMode = 'ok'
 let log: LogEntry[] = []
 let nextId = 1
 
@@ -145,17 +147,96 @@ function wireframe(user: string) {
   }
 }
 
+/** The four free strategy stages (worker/strategy/prompts.ts). Quotes come from the
+ * page text in the prompt, so they pass the real checks. Mode "lies" adds things the checks must catch. */
+function gtm(task: string, user: string) {
+  if (gtmMode === 'refuse') return { refused: true }
+  if (gtmMode === 'empty') return {}
+  const lies = gtmMode === 'lies'
+  if (task === 'say what this business is') {
+    const page = user.match(/<site_page number="1">\n([\s\S]*?)\n<\/site_page>/)?.[1] ?? ''
+    const said = user.match(/own description of the business: (.*)/)?.[1] ?? ''
+    const words = (page || said).split('\n').sort((a, b) => b.length - a.length)[0].replace(/^[A-Z ]+: /, '').split(' ')
+    const source = page ? 'site' : 'you'
+    const part = (from: number, n: number) => words.slice(from, from + n).join(' ')
+    const fact = (from: number, n: number) => ({ text: part(from, n), source, page: 1, quote: part(from, n) })
+    return {
+      company_name: { text: page.match(/^TITLE: ([\w .]{3,40})/)?.[1]?.trim() ?? 'Stub Company', source: 'assumption' },
+      industry: { text: 'Stub industry', source: 'assumption' },
+      business_description: fact(0, 14),
+      offerings: fact(4, 12),
+      audience: { text: 'Stub audience: small teams that do this by hand today', source: 'assumption' },
+      tone: { text: 'Plain and direct', source: 'assumption' },
+      usp: lies ? { text: 'Loved by 9,000 customers', source: 'site', page: 1, quote: 'a quote that is not on the page at all' } : fact(2, 12),
+      competitors: lies ? [{ text: 'Invented Rival Inc' }] : [],
+      specifics: [fact(0, 8)],
+    }
+  }
+  if (task === 'choose the focus for the next 90 days') {
+    return {
+      segment: {
+        name: 'Stub segment: owners who still do this by hand',
+        why_first: lies ? 'They waste 42% of their week. Read https://evil.test/now' : 'They feel the problem every day and can say yes on their own.',
+        where: [{ place: 'Local business directories', check: false }, { place: 'Stub owners community', check: true }],
+      },
+      positioning: {
+        statement: 'For owners who do this by hand, it takes the work away without a new system to learn.',
+        messages: ['Stop doing it by hand', 'Ready in an afternoon', 'One place for everything'].map((message) => ({ message, why_care: 'They lose evenings to it.' })),
+      },
+      channels: [{ name: 'Direct messages to local owners', is_social: false, why: 'Free, personal and possible in the time you have.' }],
+      not_now: [
+        { option: 'Paid ads', is_social: false, why: 'You would pay to learn what conversations teach for free.', revisit_when: 'Once 10 customers use it every week' },
+        { option: 'Daily social posts', is_social: true, why: 'Slow to pay back with few followers.', revisit_when: 'Once you know which message gets replies' },
+        { option: 'Trade shows', is_social: false, why: 'Too much money and time for now.', revisit_when: 'Once one show can be paid from sales' },
+      ],
+      pricing_test: 'Would you rather pay per month or per booking?',
+      content_pillars: ['Doing it by hand', 'Customer questions', 'Behind the product'],
+    }
+  }
+  if (task === 'write the 90-day plan') {
+    return {
+      phases: ['1-30', '31-60', '61-90'].map((days, i) => ({
+        days,
+        goal: ['Have 20 real conversations', 'Turn the best conversations into first customers', 'Repeat what worked'][i],
+        actions: [{ text: 'Message 10 owners a week', owner: 'You' }, { text: 'Write down their exact words', owner: 'You' }],
+        move_on_when: ['5 people ask to try it', '3 people pay', 'New customers come every week'][i],
+      })),
+      metrics: ['Messages sent', 'Replies', 'Calls held'].map((name, i) => ({ name, how_to_count: 'Count them in a sheet every Friday.', starting_guess: `${[10, 3, 1][i]} a week` })),
+      change_course_when: 'After 30 conversations with no second call, change the message before the channel.',
+    }
+  }
+  const minutes = Number(user.match(/MINUTES AVAILABLE: (\d+)/)?.[1] ?? 300)
+  return {
+    tasks: ['List 10 owners who match', 'Send the first message to each', 'Hold one call and take notes', 'Rewrite the message with their words'].map((t, i) => ({
+      task: t,
+      minutes: Math.floor((minutes * [0.2, 0.3, 0.3, 0.2][i]) / 5) * 5,
+      done_when: ['The list has 10 names', '10 messages are sent', 'You have one page of notes', 'The new message is ready'][i],
+    })),
+    how_to: [{ channel: 'Direct messages to local owners', steps: ['Pick one owner', 'Mention something real about their business', 'Ask one question', 'Reply within a day'], checklist: ['It is about them', 'It asks one thing', 'It is under 80 words'] }],
+    drafts: [
+      { channel: 'Direct messages', title: 'First message', body: 'Hi [customer name],\n\nI saw [something real about their business]. How do you handle this today?\n\n[your name]' },
+      { channel: 'Direct messages', title: 'Follow-up after three days', body: 'Hi [customer name],\n\nNo problem if now is a bad time. Is this something you deal with every week, or only now and then?\n\n[your name]' },
+    ],
+  }
+}
+
 async function chat(req: Request) {
   const body = await req.json()
   const system: string = body.messages?.[0]?.content ?? ''
   const user: string = body.messages?.[1]?.content ?? ''
   await sleep(chatDelay)
+  const usage = { prompt_tokens: Math.round((system.length + user.length) / 4), completion_tokens: 900 }
+  const task = system.match(/TASK: (say what this business is|choose the focus for the next 90 days|write the 90-day plan|write the first week)/)?.[1]
+  if (task) {
+    const text = gtmMode === 'broken' ? '{"segment": {"name": "cut o' : JSON.stringify(gtm(task, user))
+    return json({ model: body.model, usage, choices: [{ message: { role: 'assistant', content: text } }] })
+  }
   const content = system.includes('ASCII wireframe')
     ? wireframe(user)
     : system.includes('one-month content calendar')
       ? monthPlan(system, user)
       : {}
-  return json({ choices: [{ message: { role: 'assistant', content: JSON.stringify(content) } }] })
+  return json({ usage, choices: [{ message: { role: 'assistant', content: JSON.stringify(content) } }] })
 }
 
 Deno.serve({ port: PORT, hostname: HOSTNAME }, async (req) => {
@@ -172,9 +253,14 @@ Deno.serve({ port: PORT, hostname: HOSTNAME }, async (req) => {
     if (b.chat_ms != null) chatDelay = Number(b.chat_ms)
     return json({ ok: true, imageDelay, chatDelay })
   }
+  if (pathname === '/__gtm' && req.method === 'POST') {
+    gtmMode = String((await req.json()).mode ?? 'ok')
+    return json({ ok: true, gtmMode })
+  }
   if (pathname === '/__log') return json(log)
   if (pathname === '/__reset' && req.method === 'POST') {
     failure = null
+    gtmMode = 'ok'
     imageDelay = DEFAULT_IMAGE_DELAY
     chatDelay = DEFAULT_CHAT_DELAY
     log = []

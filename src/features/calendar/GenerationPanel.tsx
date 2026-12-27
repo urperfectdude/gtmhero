@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Check, Download, RefreshCw, Sparkles, Video } from 'lucide-react'
+import { Check, Download, RefreshCw, Sparkles, Video } from 'lucide-react'
 import { FacebookIcon, InstagramIcon, LinkedInIcon, XIcon } from '@/components/ui/social-icons'
 import JSZip from 'jszip'
 import { supabase } from '@/lib/supabase'
@@ -8,7 +8,11 @@ import { invokeFunction, signedUrl } from '@/lib/api'
 import type { CalendarItem, ItemGeneration } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { Tooltip } from '@/components/ui/tooltip'
-import { Input, Textarea } from '@/components/ui/field'
+import { Choice } from '@/components/ui/choice'
+import { FieldGroup, Input, Textarea } from '@/components/ui/field'
+import { Notice } from '@/components/ui/notice'
+import { ErrorState, LoadingState } from '@/components/ui/states'
+import { StepChip } from '@/components/ui/step-chip'
 import { OpenAIKeyGateBanner } from '@/components/ui/openai-key-gate-banner'
 import { isNoOpenAIKeyError } from '@/lib/aiGate'
 import { cn, slugify, triggerDownload } from '@/lib/utils'
@@ -124,10 +128,10 @@ export function GenerationPanel({ item }: { item: CalendarItem }) {
 
   if (item.content_type === 'video') {
     return (
-      <div className="rounded-xl border border-dashed border-zinc-300 bg-zinc-50 p-6 text-center">
-        <Video className="mx-auto mb-2 size-8 text-zinc-300" />
-        <p className="text-sm font-semibold text-zinc-500">Video generation is coming soon</p>
-        <p className="mt-1 text-xs text-zinc-400">
+      <div className="border border-dashed border-control p-6 text-center">
+        <Video className="mx-auto mb-2 size-8" strokeWidth={1.5} aria-hidden="true" />
+        <p className="type-h3">Video generation is coming soon</p>
+        <p className="mt-1 text-sm text-body">
           Switch this post to a graphic or carousel to generate media now.
         </p>
       </div>
@@ -136,6 +140,19 @@ export function GenerationPanel({ item }: { item: CalendarItem }) {
 
   if (item.content_type === 'carousel') {
     return <CarouselPanel item={item} />
+  }
+
+  // Never offer a paid generation while we do not know what already exists.
+  if (!generations.data) {
+    return generations.isError ? (
+      <ErrorState
+        title="We couldn't load this post's wireframe and graphics. They are not affected."
+        onRetry={() => generations.refetch()}
+        retrying={generations.isFetching}
+      />
+    ) : (
+      <LoadingState label="Loading wireframe and graphics…" />
+    )
   }
 
   const busy = wireframeMutation.isPending || imageMutation.isPending
@@ -152,6 +169,21 @@ export function GenerationPanel({ item }: { item: CalendarItem }) {
   // A retry rejected for a missing key shows the shared gate banner below, not a raw error.
   const showKeyGate = isNoOpenAIKeyError(error) || isNoOpenAIKeyError(jobActionError)
 
+  // The one next step, shown as the only primary button.
+  const next =
+    imageActive || (!!wireframeJob && isActiveJob(wireframeJob))
+      ? 'wait'
+      : imageJob
+        ? 'retry-image'
+        : wireframes.length === 0
+          ? wireframeJob
+            ? 'retry-wireframe'
+            : 'wireframe'
+          : images.length > 0
+            ? 'download'
+            : 'approve'
+  const primaryIf = (step: typeof next) => (next === step ? 'primary' : 'secondary')
+
   function jobCard(job: NonNullable<typeof imageJob>) {
     return (
       <JobStatusCard
@@ -160,6 +192,7 @@ export function GenerationPanel({ item }: { item: CalendarItem }) {
         onCancel={() => cancelJob.mutate(job.id)}
         onRetry={() => retryJob.mutate(job.id)}
         cancelPending={cancelJob.isPending && cancelJob.variables === job.id}
+        retryIsPrimary={next === (job.kind === 'image' ? 'retry-image' : 'retry-wireframe')}
         retryPending={retryJob.isPending && retryJob.variables === job.id}
         error={
           jobActionError && !isNoOpenAIKeyError(jobActionError) &&
@@ -172,201 +205,212 @@ export function GenerationPanel({ item }: { item: CalendarItem }) {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-8">
       {/* ── Stage 1: ASCII wireframe ─────────────────────────────── */}
-      <section>
-        <ItemStylePicker
-          item={item}
-          disabled={busy || layoutLocked || wireframeRunning}
-          wireframeStyleId={wireframes.find((w) => w.slide_index === 0)?.visual_style}
-        />
-        <div className="mb-2 flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-zinc-700">
-            1 · Layout wireframe{' '}
-            <span className="font-normal text-zinc-400">(approve before image generation)</span>
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="type-h3 flex items-center gap-2">
+            <StepChip>1/2</StepChip>
+            Layout wireframe
           </h3>
           {wireframes.length === 0 && !wireframeRunning && (
-            <Button size="sm" loading={wireframeMutation.isPending} onClick={() => wireframeMutation.mutate({})}>
+            <Button
+              variant={primaryIf('wireframe')}
+              loading={wireframeMutation.isPending}
+              onClick={() => wireframeMutation.mutate({})}
+            >
               <Sparkles className="size-4" />
               Generate wireframe
             </Button>
           )}
         </div>
 
-        {wireframeJob && <div className="mb-3">{jobCard(wireframeJob)}</div>}
+        {wireframeJob && jobCard(wireframeJob)}
 
-        <div className="mb-3">
-          <ReferenceImagesPanel
-            item={item}
-            wireframe={wireframes.find((w) => w.slide_index === 0)}
-            disabled={busy || layoutLocked}
-          />
-        </div>
+        <ItemStylePicker
+          item={item}
+          disabled={busy || layoutLocked || wireframeRunning}
+          wireframeStyleId={wireframes.find((w) => w.slide_index === 0)?.visual_style}
+        />
+
+        <ReferenceImagesPanel
+          item={item}
+          wireframe={wireframes.find((w) => w.slide_index === 0)}
+          disabled={busy || layoutLocked}
+        />
 
         {wireframes.length > 0 && (
           <>
             {wireframes.length > 1 && (
-              <div className="mb-2 flex gap-1">
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Slide">
                 {wireframes.map((w) => (
-                  <button
+                  <Choice
                     key={w.id}
+                    selected={w.slide_index === (currentWireframe?.slide_index ?? 0)}
                     onClick={() => {
                       setSlide(w.slide_index)
                       setWireframeDraft(null)
                       setGraphicPromptDraft(null)
                       setAltTextDraft(null)
                     }}
-                    className={cn(
-                      'rounded-md px-2.5 py-1 text-xs font-medium',
-                      w.slide_index === (currentWireframe?.slide_index ?? 0)
-                        ? 'bg-brand-600 text-white'
-                        : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200',
-                    )}
                   >
                     Slide {w.slide_index + 1}
-                  </button>
+                  </Choice>
                 ))}
               </div>
             )}
 
-            <textarea
-              value={wireframeDraft ?? currentWireframe?.wireframe_text ?? ''}
-              onChange={(e) => setWireframeDraft(e.target.value)}
-              readOnly={layoutLocked}
-              spellCheck={false}
-              rows={Math.max(14, (currentWireframe?.wireframe_text ?? '').split('\n').length + 1)}
-              className="w-full rounded-xl border border-zinc-300 bg-zinc-900 p-4 font-mono text-xs leading-relaxed text-emerald-300 focus:border-brand-500 focus:outline-2 focus:outline-brand-200"
-            />
-            <p className="mt-1 text-[11px] text-zinc-400">
-              Edit the wireframe text directly, or regenerate it with feedback. Plain text becomes
-              on-image copy; [BRACKETED] parts describe visuals.
-            </p>
+            {layoutLocked && <Notice tone="neutral">{lockNote}</Notice>}
+
+            <FieldGroup
+              label="Wireframe text"
+              hint="Edit it directly, or regenerate it with feedback. Plain text becomes on-image copy; [BRACKETED] parts describe visuals."
+            >
+              {/* Not wrapped, and in a system monospace: the box drawing must stay aligned. */}
+              <Textarea
+                value={wireframeDraft ?? currentWireframe?.wireframe_text ?? ''}
+                onChange={(e) => setWireframeDraft(e.target.value)}
+                readOnly={layoutLocked}
+                spellCheck={false}
+                wrap="off"
+                rows={Math.max(14, (currentWireframe?.wireframe_text ?? '').split('\n').length + 1)}
+                className="overflow-x-auto bg-canvas p-4 font-wire text-xs leading-[1.6] sm:text-xs"
+              />
+            </FieldGroup>
 
             {copyWarnings.length > 0 && (
-              <div className="mt-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
-                <p className="flex items-center gap-1.5 text-xs font-semibold text-amber-800">
-                  <AlertTriangle className="size-3.5" />
-                  On-image copy is over budget
-                </p>
-                <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs text-amber-800">
+              <Notice
+                tone="warning"
+                title="On-image copy is over budget"
+                action={
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={busy || layoutLocked || wireframeRunning}
+                    loading={wireframeMutation.isPending}
+                    onClick={() =>
+                      wireframeMutation.mutate({
+                        feedback: 'Shorten the on-image copy to fit the copy budget: ' + copyWarnings.join(' '),
+                      })
+                    }
+                  >
+                    Tighten copy
+                  </Button>
+                }
+              >
+                <ul className="list-disc pl-4">
                   {copyWarnings.map((w) => (
                     <li key={w}>{w}</li>
                   ))}
                 </ul>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  className="mt-2"
-                  disabled={busy || layoutLocked || wireframeRunning}
-                  loading={wireframeMutation.isPending}
-                  onClick={() =>
-                    wireframeMutation.mutate({
-                      feedback: 'Shorten the on-image copy to fit the copy budget: ' + copyWarnings.join(' '),
-                    })
-                  }
-                >
-                  Tighten copy
-                </Button>
-              </div>
+              </Notice>
             )}
 
-            <div className="mt-3 space-y-2">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-zinc-600">Graphic prompt</label>
-                <Textarea
-                  value={graphicPromptDraft ?? currentWireframe?.graphic_prompt ?? ''}
-                  onChange={(e) => setGraphicPromptDraft(e.target.value)}
-                  readOnly={layoutLocked}
-                  placeholder="Describes the final rendered graphic. Sent to the image model."
-                  className="min-h-16 text-xs"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-zinc-600">Alt text</label>
-                <Input
-                  value={altTextDraft ?? currentWireframe?.alt_text ?? ''}
-                  onChange={(e) => setAltTextDraft(e.target.value)}
-                  readOnly={layoutLocked}
-                  placeholder="Accessibility description of the finished image"
-                  className="text-xs"
-                />
-              </div>
-            </div>
-
-            <div className="mt-3 space-y-2">
+            <FieldGroup label="Graphic prompt">
+              <Textarea
+                value={graphicPromptDraft ?? currentWireframe?.graphic_prompt ?? ''}
+                onChange={(e) => setGraphicPromptDraft(e.target.value)}
+                readOnly={layoutLocked}
+                placeholder="Describes the final rendered graphic. Sent to the image model."
+                className="min-h-16"
+              />
+            </FieldGroup>
+            <FieldGroup label="Alt text">
+              <Input
+                value={altTextDraft ?? currentWireframe?.alt_text ?? ''}
+                onChange={(e) => setAltTextDraft(e.target.value)}
+                readOnly={layoutLocked}
+                placeholder="Accessibility description of the finished image"
+              />
+            </FieldGroup>
+            <FieldGroup label="Feedback for regeneration" optional>
               <Textarea
                 value={feedback}
                 onChange={(e) => setFeedback(e.target.value)}
-                placeholder="Optional feedback for regeneration, e.g. 'bigger headline, move CTA to top'"
-                className="min-h-14 text-xs"
+                placeholder="e.g. 'bigger headline, move CTA to top'"
+                className="min-h-14"
               />
-              <div className="flex flex-wrap gap-2">
+            </FieldGroup>
+
+            <div className="flex flex-wrap gap-2">
+              {!imageActive && (
                 <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={layoutLocked || wireframeRunning}
-                  loading={wireframeMutation.isPending}
-                  onClick={() => wireframeMutation.mutate({ feedback: feedback || undefined })}
+                  variant={primaryIf('approve')}
+                  disabled={wireframeMutation.isPending}
+                  loading={imageMutation.isPending && imageMutation.variables?.slide_index === undefined}
+                  onClick={() => imageMutation.mutate({})}
                 >
-                  <RefreshCw className="size-3.5" />
-                  Regenerate wireframe
+                  <Check className="size-4" />
+                  Approve and generate graphic{wireframes.length > 1 ? 's' : ''}
                 </Button>
-                {!imageActive && (
-                  <Button
-                    size="sm"
-                    disabled={wireframeMutation.isPending}
-                    loading={imageMutation.isPending && imageMutation.variables?.slide_index === undefined}
-                    onClick={() => imageMutation.mutate({})}
-                  >
-                    <Check className="size-3.5" />
-                    Approve → Generate graphic{wireframes.length > 1 ? 's' : ''}
-                  </Button>
-                )}
-              </div>
-              {imageJob && jobCard(imageJob)}
-              {layoutLocked && <p className="text-[11px] text-zinc-500">{lockNote}</p>}
+              )}
+              <Button
+                variant="secondary"
+                disabled={layoutLocked || wireframeRunning}
+                loading={wireframeMutation.isPending}
+                onClick={() => wireframeMutation.mutate({ feedback: feedback || undefined })}
+              >
+                <RefreshCw className="size-4" />
+                Regenerate wireframe
+              </Button>
             </div>
           </>
         )}
+
+        {showKeyGate ? <OpenAIKeyGateBanner /> : error && <Notice tone="danger">{error.message}</Notice>}
       </section>
 
       {/* ── Stage 2: generated graphics ──────────────────────────── */}
-      {images.length > 0 && (
-        <section>
-          <h3 className="mb-2 text-sm font-semibold text-zinc-700">2 · Generated graphics</h3>
+      <section className="space-y-4 border-t border-line pt-8">
+        <h3 className="type-h3 flex items-center gap-2">
+          <StepChip>2/2</StepChip>
+          Generated graphics
+        </h3>
+        {imageJob && jobCard(imageJob)}
+        {images.length > 0 ? (
           <ImageGallery
             item={item}
             images={images}
             busy={busy || imageActive}
+            downloadVariant={primaryIf('download')}
             onRegenerate={(slideIndex) =>
               imageMutation.mutate({ slide_index: slideIndex, feedback: feedback || undefined })
             }
           />
-        </section>
-      )}
+        ) : (
+          !imageJob && <p className="text-sm text-body">Approve the wireframe to render the graphic.</p>
+        )}
+      </section>
 
-      {showKeyGate ? (
-        <OpenAIKeyGateBanner />
-      ) : (
-        error && <p className="text-sm text-red-600">{error.message}</p>
+      {generations.isError && (
+        <Notice
+          tone="warning"
+          action={
+            <Button size="sm" variant="secondary" onClick={() => generations.refetch()} loading={generations.isFetching}>
+              Retry
+            </Button>
+          }
+        >
+          We couldn't refresh this post. You may be seeing an older version.
+        </Notice>
       )}
 
       {/* ── Publishing (v2) ──────────────────────────────────────── */}
-      <section className="border-t border-zinc-100 pt-4">
-        <div className="flex items-center gap-3">
-          <span className="text-xs font-medium text-zinc-400">Publish to</span>
-          {SOCIALS.map(({ name, icon: Icon }) => (
-            <Tooltip key={name} label={`${name} publishing: coming soon`}>
-              <button
-                disabled
-                aria-disabled="true"
-                className="flex size-8 cursor-not-allowed items-center justify-center rounded-full border border-zinc-200 bg-zinc-50 text-zinc-300"
-              >
-                <Icon className="size-4" />
-              </button>
-            </Tooltip>
-          ))}
-        </div>
+      <section className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
+        <span className="mr-1 text-sm text-body">Publish to</span>
+        {SOCIALS.map(({ name, icon: Icon }, i) => (
+          // aria-disabled, not disabled, so the tooltip also works from the keyboard.
+          <Tooltip key={name} label={`${name} publishing: coming soon`} align={i > 1 ? 'end' : 'center'}>
+            <button
+              type="button"
+              aria-disabled="true"
+              aria-label={`${name} publishing: coming soon`}
+              className="flex size-9 cursor-not-allowed items-center justify-center rounded-full border border-line bg-canvas text-muted pointer-coarse:size-11"
+            >
+              <Icon className="size-4" />
+            </button>
+          </Tooltip>
+        ))}
       </section>
     </div>
   )
@@ -376,29 +420,38 @@ function ImageGallery({
   item,
   images,
   busy,
+  downloadVariant,
   onRegenerate,
 }: {
   item: CalendarItem
   images: ItemGeneration[]
   busy: boolean
+  downloadVariant: 'primary' | 'secondary'
   onRegenerate: (slideIndex: number) => void
 }) {
   const queryClient = useQueryClient()
   const [urls, setUrls] = useState<Record<string, string>>({})
+  const [failedIds, setFailedIds] = useState<ReadonlySet<string>>(new Set())
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     let cancelled = false
-    Promise.all(
-      images
-        .filter((img) => img.storage_path)
-        .map(async (img) => [img.id, await signedUrl(img.storage_path!)] as const),
-    ).then((entries) => {
-      if (!cancelled) setUrls(Object.fromEntries(entries))
-    })
+    setFailedIds(new Set())
+    for (const img of images) {
+      if (!img.storage_path) continue
+      signedUrl(img.storage_path).then(
+        (url) => !cancelled && setUrls((prev) => ({ ...prev, [img.id]: url })),
+        () => !cancelled && markFailed(img.id),
+      )
+    }
     return () => {
       cancelled = true
     }
-  }, [images])
+  }, [images, attempt])
+
+  function markFailed(id: string) {
+    setFailedIds((prev) => new Set(prev).add(id))
+  }
 
   async function downloadOne(img: ItemGeneration) {
     const url = urls[img.id]
@@ -428,49 +481,62 @@ function ImageGallery({
   if (images.length === 0) return null
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <div className={cn('grid gap-3', images.length > 1 ? 'grid-cols-2 sm:grid-cols-3' : 'grid-cols-1')}>
         {images.map((img) => (
-          <figure key={img.id} className="group relative overflow-hidden rounded-xl border border-zinc-200">
-            {urls[img.id] ? (
+          <figure key={img.id} className="border border-line">
+            {failedIds.has(img.id) ? (
+              <ErrorState
+                title="We couldn't load this image."
+                onRetry={() => setAttempt((n) => n + 1)}
+                className="aspect-square justify-center px-2"
+              />
+            ) : urls[img.id] ? (
               <img
                 src={urls[img.id]}
                 alt={img.alt_text ?? `Slide ${img.slide_index + 1}`}
+                onError={() => markFailed(img.id)}
                 className="aspect-square w-full object-cover"
               />
             ) : (
-              <div className="flex aspect-square w-full animate-pulse items-center justify-center bg-zinc-100 text-xs text-zinc-400">
-                Loading…
-              </div>
+              <LoadingState className="aspect-square bg-canvas" />
             )}
-            <figcaption className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-zinc-950/70 px-2 py-1.5 opacity-0 transition-opacity group-hover:opacity-100">
-              <span className="text-[11px] text-white">Slide {img.slide_index + 1}</span>
-              <span className="flex gap-1">
-                <button
+            <figcaption className="flex items-center justify-between gap-2 border-t border-line px-2 py-1">
+              <span className="type-label">Slide {img.slide_index + 1}</span>
+              <span className="flex">
+                <Button
+                  variant="ghost"
+                  size="icon"
                   onClick={() => onRegenerate(img.slide_index)}
                   disabled={busy}
+                  aria-label={`Regenerate slide ${img.slide_index + 1}`}
                   title="Regenerate this slide (uses the feedback box above)"
-                  className="rounded p-1 text-white hover:bg-white/20 disabled:opacity-50"
                 >
-                  <RefreshCw className="size-3.5" />
-                </button>
-                <button
+                  <RefreshCw className="size-4" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
                   onClick={() => downloadOne(img)}
+                  disabled={!urls[img.id]}
+                  aria-label={`Download slide ${img.slide_index + 1} as PNG`}
                   title="Download PNG"
-                  className="rounded p-1 text-white hover:bg-white/20"
                 >
-                  <Download className="size-3.5" />
-                </button>
+                  <Download className="size-4" />
+                </Button>
               </span>
             </figcaption>
           </figure>
         ))}
       </div>
-      <Button size="sm" variant="secondary" onClick={images.length > 1 ? downloadAll : () => downloadOne(images[0])}>
+      <Button
+        variant={downloadVariant}
+        disabled={!images.some((img) => urls[img.id])}
+        onClick={images.length > 1 ? downloadAll : () => downloadOne(images[0])}
+      >
         <Download className="size-4" />
         {images.length > 1 ? `Download all ${images.length} slides (.zip)` : 'Download PNG'}
       </Button>
     </div>
   )
 }
-

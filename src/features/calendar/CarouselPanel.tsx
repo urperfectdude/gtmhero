@@ -5,7 +5,9 @@ import { supabase } from '@/lib/supabase'
 import { invokeFunction } from '@/lib/api'
 import type { CalendarItem } from '@/lib/types'
 import { Button } from '@/components/ui/button'
-import { Input, Textarea } from '@/components/ui/field'
+import { FieldGroup, Input, Textarea } from '@/components/ui/field'
+import { Notice } from '@/components/ui/notice'
+import { ErrorState, LoadingState } from '@/components/ui/states'
 import { OpenAIKeyGateBanner } from '@/components/ui/openai-key-gate-banner'
 import { isNoOpenAIKeyError } from '@/lib/aiGate'
 import { slugify, triggerDownload } from '@/lib/utils'
@@ -114,13 +116,26 @@ export function CarouselPanel({ item }: { item: CalendarItem }) {
 
   const error = carouselMutation.error
 
+  // Never offer a paid generation while we do not know what already exists.
+  if (!generations.data) {
+    return generations.isError ? (
+      <ErrorState
+        title="We couldn't load this carousel. Your slides are not affected."
+        onRetry={() => generations.refetch()}
+        retrying={generations.isFetching}
+      />
+    ) : (
+      <LoadingState label="Loading carousel…" />
+    )
+  }
+
   return (
     <div className="space-y-5">
       <section>
-        <div className="mb-2 flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-zinc-700">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="type-h3">
             Carousel slides{' '}
-            <span className="font-normal text-zinc-400">(text only, no image render)</span>
+            <span className="font-sans text-sm font-normal tracking-normal text-muted">(text only, no image render)</span>
           </h3>
           {slides.length === 0 && (
             <Button size="sm" loading={carouselMutation.isPending} onClick={() => carouselMutation.mutate({})}>
@@ -137,18 +152,19 @@ export function CarouselPanel({ item }: { item: CalendarItem }) {
               const headline = draft?.headline ?? slide.slide_headline ?? ''
               const body = draft?.body ?? slide.slide_body ?? ''
               return (
-                <div key={slide.id} className="rounded-xl border border-zinc-200 p-3">
+                <div key={slide.id} className="rounded-md border border-line p-3">
                   <div className="mb-2 flex items-center justify-between">
-                    <span className="text-xs font-semibold text-zinc-500">Slide {i + 1}</span>
-                    <button
+                    <span className="type-label">Slide {i + 1}</span>
+                    <Button
+                      size="sm"
+                      variant="ghost"
                       onClick={() => regenerateSlide(slide.slide_index)}
                       disabled={carouselMutation.isPending}
                       title="Regenerate this slide (uses the feedback box below)"
-                      className="flex items-center gap-1 rounded p-1 text-xs text-zinc-500 hover:bg-zinc-100 disabled:opacity-50"
                     >
                       <RefreshCw className="size-3.5" />
                       Regenerate this slide
-                    </button>
+                    </Button>
                   </div>
                   <div className="space-y-2">
                     <Input
@@ -156,16 +172,18 @@ export function CarouselPanel({ item }: { item: CalendarItem }) {
                       onChange={(e) =>
                         setDrafts((d) => ({ ...d, [slide.id]: { headline: e.target.value, body } }))
                       }
+                      aria-label={`Slide ${i + 1} headline`}
                       placeholder="Headline"
-                      className="text-sm font-medium"
+                      className="font-medium"
                     />
                     <Textarea
                       value={body}
                       onChange={(e) =>
                         setDrafts((d) => ({ ...d, [slide.id]: { headline, body: e.target.value } }))
                       }
+                      aria-label={`Slide ${i + 1} body`}
                       placeholder="Body"
-                      className="min-h-16 text-sm"
+                      className="min-h-16"
                     />
                   </div>
                 </div>
@@ -173,12 +191,14 @@ export function CarouselPanel({ item }: { item: CalendarItem }) {
             })}
 
             <div className="space-y-2">
-              <Textarea
-                value={feedback}
-                onChange={(e) => setFeedback(e.target.value)}
-                placeholder="Optional feedback for regeneration, e.g. 'make the hook punchier'"
-                className="min-h-14 text-xs"
-              />
+              <FieldGroup label="Feedback for regeneration" optional>
+                <Textarea
+                  value={feedback}
+                  onChange={(e) => setFeedback(e.target.value)}
+                  placeholder="e.g. 'make the hook punchier'"
+                  className="min-h-14"
+                />
+              </FieldGroup>
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" variant="secondary" loading={carouselMutation.isPending} onClick={regenerateAll}>
                   <RefreshCw className="size-3.5" />
@@ -202,7 +222,7 @@ export function CarouselPanel({ item }: { item: CalendarItem }) {
         (isNoOpenAIKeyError(error) ? (
           <OpenAIKeyGateBanner />
         ) : (
-          <p className="text-sm text-red-600">{error.message}</p>
+          <Notice tone="danger">{error.message}</Notice>
         ))}
     </div>
   )

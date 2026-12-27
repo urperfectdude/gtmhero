@@ -66,13 +66,14 @@ export function CsvSuggestionReview({
   return (
     <div className="space-y-5">
       <div>
-        <h3 className="mb-3 text-sm font-semibold text-zinc-700">New fields from your CSV</h3>
+        <h3 className="mb-3 border-b border-line pb-2 text-sm font-medium">New fields from your CSV</h3>
         <div className="space-y-4">
           {NEW_FIELDS.map(({ key, label }) => (
             <div key={key} className="flex gap-3">
               <input
                 type="checkbox"
-                className="mt-2.5 size-4 shrink-0 rounded border-zinc-300"
+                className="mt-0.5 size-4 shrink-0 accent-ink pointer-coarse:size-6"
+                aria-label={`Accept ${label.toLowerCase()}`}
                 checked={checked[key] ?? false}
                 onChange={(e) => setChecked((c) => ({ ...c, [key]: e.target.checked }))}
               />
@@ -91,23 +92,24 @@ export function CsvSuggestionReview({
 
       {suggestedEntries.length > 0 && (
         <div>
-          <h3 className="mb-3 text-sm font-semibold text-zinc-700">Suggested changes to your existing context</h3>
+          <h3 className="mb-3 border-b border-line pb-2 text-sm font-medium">Suggested changes to your existing context</h3>
           <div className="space-y-4">
             {suggestedEntries.map(({ key, label }) => (
               <div key={key} className="flex gap-3">
                 <input
                   type="checkbox"
-                  className="mt-2.5 size-4 shrink-0 rounded border-zinc-300"
+                  className="mt-0.5 size-4 shrink-0 accent-ink pointer-coarse:size-6"
+                  aria-label={`Accept suggested ${label.toLowerCase()}`}
                   checked={checked[key] ?? false}
                   onChange={(e) => setChecked((c) => ({ ...c, [key]: e.target.checked }))}
                 />
                 <div className="flex-1 space-y-2">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-zinc-600">{label}</p>
+                  <p className="text-sm font-medium">{label}</p>
                   <div className="grid gap-2 sm:grid-cols-2">
-                    <FieldGroup label="Current">
+                    <FieldGroup label={`Current ${label.toLowerCase()}`}>
                       <Textarea value={current[key] ?? ''} disabled />
                     </FieldGroup>
-                    <FieldGroup label="Suggested">
+                    <FieldGroup label={`Suggested ${label.toLowerCase()}`}>
                       <Textarea
                         value={values[key] ?? ''}
                         onChange={(e) => setValues((v) => ({ ...v, [key]: e.target.value }))}

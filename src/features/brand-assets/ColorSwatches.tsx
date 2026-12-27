@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Plus, X } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/field'
 
 const HEX_RE = /^#[0-9a-f]{6}$/i
@@ -36,11 +37,16 @@ export function ColorSwatches({ colors, onChange }: { colors: string[]; onChange
         {colors.map((hex) => (
           <span
             key={hex}
-            className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white py-0.5 pl-1.5 pr-2 text-xs font-medium text-zinc-600"
+            className="inline-flex items-center gap-1.5 rounded-full border border-control bg-white py-0.5 pr-0.5 pl-1.5 font-mono text-xs text-ink"
           >
-            <span className="size-3.5 rounded-full border border-zinc-200" style={{ backgroundColor: hex }} />
+            <span className="size-3.5 rounded-full border border-line" style={{ backgroundColor: hex }} />
             {hex}
-            <button type="button" onClick={() => remove(hex)} className="text-zinc-400 hover:text-zinc-700">
+            <button
+              type="button"
+              onClick={() => remove(hex)}
+              aria-label={`Remove color ${hex}`}
+              className="flex size-6 items-center justify-center rounded-full text-muted hover:bg-sunk hover:text-ink pointer-coarse:size-9"
+            >
               <X className="size-3" />
             </button>
           </span>
@@ -58,20 +64,18 @@ export function ColorSwatches({ colors, onChange }: { colors: string[]; onChange
                 add()
               }
             }}
+            aria-label="New hex color"
+            aria-invalid={!!error || undefined}
             placeholder="#4C1D95"
-            className="h-7 w-24 px-2 text-xs"
+            className="h-8 w-28 px-2"
           />
-          <button
-            type="button"
-            onClick={add}
-            className="flex items-center gap-1 rounded-full border border-zinc-200 bg-white px-2 py-1 text-xs font-medium text-zinc-600 hover:bg-zinc-50"
-          >
+          <Button type="button" size="sm" variant="secondary" onClick={add}>
             <Plus className="size-3" />
             Add color
-          </button>
+          </Button>
         </span>
       </div>
-      {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
+      {error && <p role="alert" className="mt-1 text-sm text-danger">{error}</p>}
     </div>
   )
 }

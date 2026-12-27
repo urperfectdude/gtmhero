@@ -1,79 +1,91 @@
 import { cn } from '@/lib/utils'
-import type { ItemStatus, LifecycleStage } from '@/lib/types'
+import type { GenerationJob, ItemStatus, LifecycleStage } from '@/lib/types'
+import { jobLook, LIFECYCLE_STYLES, STATUS_STYLES } from './badge-styles'
 
-export const STATUS_STYLES: Record<ItemStatus, { label: string; className: string }> = {
-  suggested: { label: 'Suggested', className: 'bg-zinc-100 text-zinc-600 border-zinc-200' },
-  approved: { label: 'Approved', className: 'bg-blue-50 text-blue-700 border-blue-200' },
-  wireframe_ready: { label: 'Wireframe ready', className: 'bg-amber-50 text-amber-700 border-amber-200' },
-  generating: { label: 'Generating…', className: 'bg-purple-50 text-purple-700 border-purple-200 animate-pulse' },
-  generated: { label: 'Generated', className: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
-  downloaded: { label: 'Downloaded', className: 'bg-emerald-100 text-emerald-800 border-emerald-300' },
-  skipped: { label: 'Skipped', className: 'bg-zinc-100 text-zinc-400 border-zinc-200 line-through' },
-}
+const pill = 'inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap'
 
-export function StatusBadge({ status, className }: { status: ItemStatus; className?: string }) {
+export function StatusBadge({ status, count, className }: { status: ItemStatus; count?: number; className?: string }) {
   const style = STATUS_STYLES[status]
   return (
-    <span
-      className={cn(
-        'inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap',
-        style.className,
-        className,
-      )}
-    >
+    <span className={cn(pill, style.tint, className)}>
       {style.label}
+      {count !== undefined && <span className="tabular-nums">{count}</span>}
     </span>
   )
-}
-
-// A palette visually and shape-distinct from STATUS_STYLES/StatusBadge (rounded-md pill here vs.
-// rounded-full there), so the pipeline status badge and this content-lifecycle badge are never
-// confusable at a glance even shown side by side.
-export const LIFECYCLE_STYLES: Record<LifecycleStage, { label: string; className: string; dot: string }> = {
-  idea: { label: 'Idea', className: 'bg-violet-50 text-violet-700 border-violet-200', dot: 'bg-violet-500' },
-  draft: { label: 'Draft', className: 'bg-slate-50 text-slate-600 border-slate-300', dot: 'bg-slate-400' },
-  generated: { label: 'Generated', className: 'bg-cyan-50 text-cyan-700 border-cyan-200', dot: 'bg-cyan-500' },
-  reviewed: { label: 'Reviewed', className: 'bg-amber-50 text-amber-800 border-amber-300', dot: 'bg-amber-500' },
-  approved: { label: 'Approved', className: 'bg-blue-50 text-blue-800 border-blue-300', dot: 'bg-blue-500' },
-  published: { label: 'Published', className: 'bg-green-50 text-green-800 border-green-300', dot: 'bg-green-600' },
-  archived: { label: 'Archived', className: 'bg-zinc-50 text-zinc-400 border-zinc-200 opacity-70', dot: 'bg-zinc-400' },
 }
 
 export function LifecycleBadge({
   stage,
   compact,
+  count,
   className,
 }: {
   stage: LifecycleStage
   compact?: boolean
+  count?: number
   className?: string
 }) {
   const style = LIFECYCLE_STYLES[stage]
   if (compact) {
-    return <span className={cn('size-1.5 rounded-full', style.dot, className)} title={style.label} />
+    // The white ring keeps the dot readable on any status tint.
+    return (
+      <span
+        className={cn('size-2 shrink-0 rounded-full ring-2 ring-white', style.dot, className)}
+        title={style.label}
+        aria-hidden="true"
+      />
+    )
   }
   return (
     <span
       className={cn(
-        'inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap',
-        style.className,
+        'inline-flex shrink-0 items-center gap-1.5 rounded-sm border border-control bg-white px-2 py-0.5 text-xs font-medium whitespace-nowrap text-ink',
+        style.text,
         className,
       )}
     >
+      <span className={cn('size-2 rounded-full', style.dot)} aria-hidden="true" />
       {style.label}
+      {count !== undefined && <span className="tabular-nums">{count}</span>}
     </span>
   )
 }
 
-export function Badge({ className, children }: { className?: string; children: React.ReactNode }) {
+/** Live generation job tag. Shows nothing for finished jobs (they are not in the cache anyway). */
+export function JobTag({ job, className }: { job: GenerationJob; className?: string }) {
+  const look = jobLook(job)
+  if (!look) return null
+  const Icon = look.icon
   return (
     <span
-      className={cn(
-        'inline-flex items-center rounded-full border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[11px] font-medium text-zinc-600',
-        className,
-      )}
+      title={look.full}
+      className={cn('inline-flex shrink-0 items-center gap-1 rounded-sm px-1 py-px text-[11px] font-medium', look.tint, className)}
     >
-      {children}
+      <Icon className={cn('size-3', look.spin && 'animate-spin')} aria-hidden="true" />
+      {look.short}
     </span>
   )
+}
+
+export type BadgeTone = 'neutral' | 'accent' | 'success' | 'info'
+
+const tones: Record<BadgeTone, string> = {
+  neutral: 'bg-sunk text-body',
+  accent: 'bg-accent-100 text-accent-ink',
+  success: 'bg-ok-bg text-ok',
+  info: 'bg-info-bg text-info',
+}
+
+export function Badge({
+  tone = 'neutral',
+  className,
+  style,
+  children,
+}: {
+  tone?: BadgeTone
+  className?: string
+  style?: React.CSSProperties
+  children: React.ReactNode
+}) {
+  return <span className={cn(pill, tones[tone], className)} style={style}>{children}</span>
 }

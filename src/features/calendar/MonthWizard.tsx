@@ -7,7 +7,8 @@ import { Button } from '@/components/ui/button'
 import { FieldGroup, Textarea } from '@/components/ui/field'
 import { OpenAIKeyGateBanner } from '@/components/ui/openai-key-gate-banner'
 import { isNoOpenAIKeyError } from '@/lib/aiGate'
-import { cn } from '@/lib/utils'
+import { Choice } from '@/components/ui/choice'
+import { Notice } from '@/components/ui/notice'
 import { useGenerateCalendar } from './queries'
 
 const PLANNING_LABELS: Record<string, string> = {
@@ -69,11 +70,12 @@ export function MonthWizard({
     <Dialog open={open} onClose={onClose} title={`Plan ${monthLabel}`}>
       <form onSubmit={submit} className="space-y-4">
         <FieldGroup
-          label="What's happening this month? (optional)"
+          label="What's happening this month?"
+          optional
           hint="Leave it blank and we'll plan from your business context, plus seasonal moments for the month."
         >
           <Textarea
-            autoFocus
+            data-autofocus
             rows={4}
             value={brief}
             onChange={(e) => setBrief(e.target.value)}
@@ -81,40 +83,30 @@ export function MonthWizard({
           />
         </FieldGroup>
 
-        <FieldGroup label="Posts per week">
-          <div className="flex gap-1.5">
+        <FieldGroup label="Posts per week" group>
+          <div className="grid grid-cols-7 gap-1.5">
             {[1, 2, 3, 4, 5, 6, 7].map((n) => (
-              <button
-                key={n}
-                type="button"
-                onClick={() => setFrequency(n)}
-                className={cn(
-                  'h-9 flex-1 rounded-lg border text-sm font-medium transition-colors',
-                  n === frequency
-                    ? 'border-brand-600 bg-brand-600 text-white'
-                    : 'border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50',
-                )}
-              >
+              <Choice key={n} shape="square" selected={n === frequency} onClick={() => setFrequency(n)} className="min-w-0">
                 {n}
-              </button>
+              </Choice>
             ))}
           </div>
         </FieldGroup>
 
+        {isRegenerate && (
+          <Notice tone="warning">
+            Regenerating replaces all existing items for this month, including their generated media
+            links. Queued wireframe drafts and graphics for the current posts will be canceled.
+          </Notice>
+        )}
         {generate.isError &&
           (isNoOpenAIKeyError(generate.error) ? (
             <OpenAIKeyGateBanner />
           ) : (
-            <p className="text-sm text-red-600">{generate.error.message}</p>
+            <Notice tone="danger">{generate.error.message}</Notice>
           ))}
-        {isRegenerate && (
-          <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">
-            Regenerating replaces all existing items for this month, including their generated media
-            links. Queued wireframe drafts and graphics for the current posts will be canceled.
-          </p>
-        )}
 
-        <div className="flex justify-end gap-3">
+        <div className="flex flex-wrap justify-end gap-3">
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>

@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { CalendarRange } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/auth/AuthProvider'
+import { AuthShell } from '@/components/AuthShell'
 import { Button } from '@/components/ui/button'
+import { buttonClass } from '@/components/ui/button-styles'
 import { FieldGroup, Input } from '@/components/ui/field'
+import { Notice } from '@/components/ui/notice'
 
 export function ResetPasswordPage() {
   const { session, recoveryError, clearPasswordRecovery } = useAuth()
@@ -43,18 +45,16 @@ export function ResetPasswordPage() {
   let body: React.ReactNode
   if (recoveryError) {
     body = (
-      <div className="space-y-4 text-center">
-        <p className="text-sm text-red-600">This reset link is invalid or has expired.</p>
-        <Link to="/login" className="text-sm font-medium text-brand-600 hover:underline">
+      <div className="space-y-4">
+        <Notice tone="danger">This reset link is invalid or has expired.</Notice>
+        <Link to="/login" className={buttonClass({ variant: 'link' })}>
           Back to login
         </Link>
       </div>
     )
   } else if (success) {
     body = (
-      <div className="space-y-4 text-center">
-        <p className="text-sm text-emerald-700">Password updated. Taking you into gtmhero…</p>
-      </div>
+      <Notice tone="success">Password updated. Taking you into gtmhero…</Notice>
     )
   } else if (session) {
     body = (
@@ -62,6 +62,7 @@ export function ResetPasswordPage() {
         <FieldGroup label="New password">
           <Input
             type="password"
+            autoComplete="new-password"
             required
             minLength={6}
             value={password}
@@ -72,6 +73,7 @@ export function ResetPasswordPage() {
         <FieldGroup label="Confirm new password">
           <Input
             type="password"
+            autoComplete="new-password"
             required
             minLength={6}
             value={confirm}
@@ -79,37 +81,24 @@ export function ResetPasswordPage() {
             placeholder="••••••••"
           />
         </FieldGroup>
-        {error && <p className="text-sm text-red-600">{error}</p>}
-        <Button type="submit" loading={busy} className="w-full">
+        {error && <Notice tone="danger">{error}</Notice>}
+        <Button type="submit" size="lg" loading={busy} className="w-full">
           Set new password
         </Button>
       </form>
     )
   } else {
     body = (
-      <div className="space-y-4 text-center">
-        <p className="text-sm text-zinc-500">
+      <div className="space-y-4">
+        <p className="text-sm text-body">
           This page is only reachable from a password reset email.
         </p>
-        <Link to="/login" className="text-sm font-medium text-brand-600 hover:underline">
+        <Link to="/login" className={buttonClass({ variant: 'link' })}>
           Back to login
         </Link>
       </div>
     )
   }
 
-  return (
-    <div className="flex min-h-screen items-center justify-center p-4">
-      <div className="w-full max-w-sm">
-        <div className="mb-8 flex flex-col items-center gap-2">
-          <div className="flex size-12 items-center justify-center rounded-2xl bg-brand-600 text-white shadow-lg">
-            <CalendarRange className="size-6" />
-          </div>
-          <h1 className="text-2xl font-bold tracking-tight">gtmhero</h1>
-          <p className="text-sm text-zinc-500">Set a new password</p>
-        </div>
-        <div className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">{body}</div>
-      </div>
-    </div>
-  )
+  return <AuthShell title="Set a new password">{body}</AuthShell>
 }

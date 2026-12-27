@@ -1,24 +1,36 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
-import { CalendarRange } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/auth/AuthProvider'
+import { AuthShell } from '@/components/AuthShell'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 import { FieldGroup, Input } from '@/components/ui/field'
+import { GoogleIcon } from '@/components/ui/social-icons'
+import { Notice } from '@/components/ui/notice'
+import { carriedStrategy } from '@/features/strategy/storage'
 
 export function LoginPage() {
   const { session, isPasswordRecovery } = useAuth()
   const location = useLocation()
-  // The landing page's CTA sends people here to sign up, not log in.
+  // The strategy page's "Create my social content" sends people here to sign up, not log in.
   const [mode, setMode] = useState<'login' | 'signup'>(
     (location.state as { mode?: string } | null)?.mode === 'signup' ? 'signup' : 'login',
   )
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
+  const [googleBusy, setGoogleBusy] = useState(false)
   const [message, setMessage] = useState<{ kind: 'error' | 'info'; text: string } | null>(null)
   const [forgotOpen, setForgotOpen] = useState(false)
+  const [fromStrategy] = useState(() => !!carriedStrategy.get())
+
+  // Coming back from Google with the browser's Back button can restore this page mid-redirect.
+  useEffect(() => {
+    const reset = () => setGoogleBusy(false)
+    window.addEventListener('pageshow', reset)
+    return () => window.removeEventListener('pageshow', reset)
+  }, [])
 
   if (session) return <Navigate to={isPasswordRecovery ? '/reset-password' : '/'} replace />
 
@@ -28,7 +40,12 @@ export function LoginPage() {
     setMessage(null)
     try {
       if (mode === 'signup') {
-        const { error } = await supabase.auth.signUp({ email, password })
+        const { error } = await supabase.auth.signUp({
+          email,
+          password,
+          // Back to this address, where the carried strategy is stored. Must be an allowed redirect URL.
+          options: { emailRedirectTo: window.location.origin + import.meta.env.BASE_URL },
+        })
         if (error) throw error
         setMessage({ kind: 'info', text: 'Check your inbox to confirm your email, then log in.' })
       } else {
@@ -43,28 +60,45 @@ export function LoginPage() {
   }
 
   async function googleLogin() {
+    setGoogleBusy(true)
+    setMessage(null)
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: { redirectTo: window.location.origin + import.meta.env.BASE_URL },
     })
-    if (error) setMessage({ kind: 'error', text: error.message })
+    // On success the browser is already leaving for Google, so the button stays busy.
+    if (error) {
+      setGoogleBusy(false)
+      setMessage({ kind: 'error', text: error.message })
+    }
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center p-4">
-      <div className="w-full max-w-sm">
-        <div className="mb-8 flex flex-col items-center gap-2">
-          <div className="flex size-12 items-center justify-center rounded-2xl bg-brand-600 text-white shadow-lg">
-            <CalendarRange className="size-6" />
+    <>
+      <AuthShell title={mode === 'login' ? 'Log in to gtmhero' : 'Create your account'}>
+        <form onSubmit={submit} className="space-y-4">
+          {fromStrategy && <Notice tone="info">Continuing from your GTM strategy.</Notice>}
+          <Button
+            type="button"
+            size="lg"
+            variant="secondary"
+            className="w-full gap-3"
+            loading={googleBusy}
+            disabled={busy}
+            onClick={googleLogin}
+          >
+            {!googleBusy && <GoogleIcon className="size-5" />}
+            Continue with Google
+          </Button>
+          <div className="flex items-center gap-3 text-xs text-muted">
+            <span className="h-px flex-1 bg-line" />
+            or use your email
+            <span className="h-px flex-1 bg-line" />
           </div>
-          <h1 className="text-2xl font-bold tracking-tight">gtmhero</h1>
-          <p className="text-sm text-zinc-500">AI content calendar for your brand</p>
-        </div>
-
-        <form onSubmit={submit} className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
           <FieldGroup label="Email">
             <Input
               type="email"
+              autoComplete="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -74,6 +108,7 @@ export function LoginPage() {
           <FieldGroup label="Password">
             <Input
               type="password"
+              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
               required
               minLength={6}
               value={password}
@@ -83,44 +118,31 @@ export function LoginPage() {
           </FieldGroup>
 
           {message && (
-            <p className={message.kind === 'error' ? 'text-sm text-red-600' : 'text-sm text-emerald-700'}>
-              {message.text}
-            </p>
+            <Notice tone={message.kind === 'error' ? 'danger' : 'success'}>{message.text}</Notice>
           )}
 
-          <Button type="submit" loading={busy} className="w-full">
+          <Button type="submit" size="lg" loading={busy} disabled={googleBusy} className="w-full">
             {mode === 'login' ? 'Log in' : 'Create account'}
-          </Button>
-          <Button type="button" variant="secondary" className="w-full" onClick={googleLogin}>
-            Continue with Google
           </Button>
 
           {mode === 'login' && (
             <p className="text-center text-sm">
-              <button
-                type="button"
-                className="font-medium text-brand-600 hover:underline"
-                onClick={() => setForgotOpen(true)}
-              >
+              <Button type="button" variant="link" onClick={() => setForgotOpen(true)}>
                 Forgot password?
-              </button>
+              </Button>
             </p>
           )}
 
-          <p className="text-center text-sm text-zinc-500">
+          <p className="text-center text-sm text-body">
             {mode === 'login' ? "Don't have an account? " : 'Already have an account? '}
-            <button
-              type="button"
-              className="font-medium text-brand-600 hover:underline"
-              onClick={() => setMode(mode === 'login' ? 'signup' : 'login')}
-            >
+            <Button type="button" variant="link" onClick={() => setMode(mode === 'login' ? 'signup' : 'login')}>
               {mode === 'login' ? 'Sign up' : 'Log in'}
-            </button>
+            </Button>
           </p>
         </form>
-      </div>
+      </AuthShell>
       <ForgotPasswordDialog open={forgotOpen} onClose={() => setForgotOpen(false)} />
-    </div>
+    </>
   )
 }
 
@@ -163,10 +185,10 @@ function ForgotPasswordDialog({ open, onClose }: { open: boolean; onClose: () =>
     <Dialog open={open} onClose={handleClose} title="Reset your password">
       {sent ? (
         <div className="space-y-4">
-          <p className="text-sm text-zinc-600">
+          <p className="text-sm text-body">
             If an account exists for that email, check your inbox for a reset link.
           </p>
-          {error && <p className="text-xs text-zinc-400">({error})</p>}
+          {error && <p className="text-xs text-muted">({error})</p>}
           <Button className="w-full" onClick={handleClose}>
             Done
           </Button>
@@ -176,13 +198,15 @@ function ForgotPasswordDialog({ open, onClose }: { open: boolean; onClose: () =>
           <FieldGroup label="Email">
             <Input
               type="email"
+              data-autofocus
+              autoComplete="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@company.com"
             />
           </FieldGroup>
-          <div className="flex justify-end gap-3">
+          <div className="flex flex-wrap justify-end gap-3">
             <Button type="button" variant="ghost" onClick={handleClose}>
               Cancel
             </Button>

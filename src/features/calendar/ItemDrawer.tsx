@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { format } from 'date-fns'
-import { ChevronDown, X } from 'lucide-react'
+import { ChevronDown, Trash2 } from 'lucide-react'
 import type { CalendarItem, ContentType, LifecycleStage, Priority } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { LifecycleBadge, StatusBadge } from '@/components/ui/badge'
+import { LIFECYCLE_STYLES } from '@/components/ui/badge-styles'
+import { CloseButton, ModalSurface } from '@/components/ui/dialog'
+import { Notice } from '@/components/ui/notice'
 import { FieldGroup, Input, Select, Textarea } from '@/components/ui/field'
 import { useDeleteItem, useCreateItem, useHasScheduledAtEdit, useUpdateItem } from './queries'
 import { GenerationPanel } from './GenerationPanel'
@@ -76,6 +79,7 @@ export function ItemDrawer({
   onClose: () => void
   onCreated: (item: CalendarItem) => void
 }) {
+  const titleId = useId()
   const isCreate = item == null && createDefaults != null
   const open = item != null || createDefaults != null
 
@@ -98,13 +102,6 @@ export function ItemDrawer({
     setConfirmingDelete(false)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item?.id, createDefaults?.date, createDefaults?.month])
-
-  useEffect(() => {
-    if (!open) return
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [open, onClose])
 
   if (!open || !draft) return null
 
@@ -150,34 +147,39 @@ export function ItemDrawer({
   const timeLabel = isCreate ? 'Time' : hasScheduledAtEdit.data ? 'Time' : 'Suggested time'
 
   return (
-    <div className="fixed inset-0 z-50">
-      <div className="absolute inset-0 bg-zinc-950/40" onClick={onClose} />
-      <aside className="absolute inset-y-0 right-0 flex w-full max-w-xl flex-col bg-white shadow-2xl">
-        <header className="flex items-start justify-between gap-4 border-b border-zinc-100 p-5">
-          <div>
-            <div className="mb-1 flex items-center gap-2">
+    <ModalSurface
+      open
+      onClose={onClose}
+      labelledBy={titleId}
+      className="animate-slide inset-y-0 right-0 left-auto h-dvh max-h-none w-full max-w-full sm:max-w-2xl sm:border-l sm:border-line"
+    >
+      <div className="flex h-full flex-col">
+        <header className="flex items-start justify-between gap-4 border-b border-line p-4 sm:p-6">
+          <div className="min-w-0">
+            <div className="mb-2 flex flex-wrap items-center gap-2">
               {item ? (
                 <>
                   <StatusBadge status={item.status} />
                   <LifecycleBadge stage={item.lifecycle_stage} />
-                  {item.theme && <span className="text-xs text-zinc-400">{item.theme}</span>}
+                  {item.theme && <span className="text-xs text-muted">{item.theme}</span>}
                 </>
               ) : (
-                <span className="text-xs font-semibold uppercase tracking-wide text-zinc-400">New post</span>
+                <span className="type-label text-muted">New post</span>
               )}
             </div>
-            <h2 className="text-lg font-bold leading-tight">{item ? item.title : 'Add a post'}</h2>
+            <h2 id={titleId} className="type-h3 break-words">
+              {item ? item.title : 'Add a post'}
+            </h2>
+            {item && (
+              <p className="mt-1 text-sm text-body">
+                {format(new Date(item.scheduled_at), 'EEE d MMMM')} at {format(new Date(item.scheduled_at), 'HH:mm')}
+              </p>
+            )}
           </div>
-          <button
-            onClick={onClose}
-            className="rounded-md p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
-            aria-label="Close"
-          >
-            <X className="size-5" />
-          </button>
+          <CloseButton onClick={onClose} />
         </header>
 
-        <div className="flex-1 space-y-5 overflow-y-auto p-5">
+        <div className="flex-1 space-y-6 overflow-x-hidden overflow-y-auto p-4 sm:p-6">
           {/* Design first: style, wireframe, reference images and graphics are the main job here. */}
           {!isCreate && item && (
             <>
@@ -186,13 +188,13 @@ export function ItemDrawer({
                 type="button"
                 onClick={() => setDetailsOpen((open) => !open)}
                 aria-expanded={detailsOpen}
-                className="flex w-full items-center justify-between rounded-lg border border-zinc-200 px-3 py-2.5 text-left text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
+                className="flex w-full items-center justify-between rounded-lg border border-control px-3 py-2.5 text-left text-sm font-medium hover:bg-sunk"
               >
                 <span>
                   Post details{' '}
-                  <span className="font-normal text-zinc-400">(date, copy, caption, status)</span>
+                  <span className="font-normal text-muted">(date, copy, caption, status)</span>
                 </span>
-                <ChevronDown className={`size-4 text-zinc-400 transition-transform ${detailsOpen ? 'rotate-180' : ''}`} />
+                <ChevronDown className={`size-4 shrink-0 transition-transform ${detailsOpen ? 'rotate-180' : ''}`} />
               </button>
             </>
           )}
@@ -208,11 +210,11 @@ export function ItemDrawer({
             </FieldGroup>
           </div>
 
-          <FieldGroup label="Title">
+          <FieldGroup label="Title" required={isCreate}>
             <Input
               value={draft.title}
+              data-autofocus={isCreate || undefined}
               onChange={(e) => setDraft({ ...draft, title: e.target.value })}
-              placeholder={isCreate ? 'Required' : undefined}
             />
           </FieldGroup>
 
@@ -236,7 +238,7 @@ export function ItemDrawer({
             />
           </FieldGroup>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid gap-4 sm:grid-cols-3">
             <FieldGroup label="Hashtags" hint="Comma-separated">
               <Input value={draft.hashtags} onChange={(e) => setDraft({ ...draft, hashtags: e.target.value })} />
             </FieldGroup>
@@ -262,7 +264,7 @@ export function ItemDrawer({
             </FieldGroup>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid gap-4 sm:grid-cols-2">
             <FieldGroup label="CTA" hint="At most 5 words">
               <Input value={draft.cta} onChange={(e) => setDraft({ ...draft, cta: e.target.value })} />
             </FieldGroup>
@@ -277,26 +279,9 @@ export function ItemDrawer({
             </FieldGroup>
           </div>
 
-          {isCreate ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                size="sm"
-                loading={createItem.isPending}
-                disabled={!draft.title.trim()}
-                onClick={createPost}
-              >
-                Create post
-              </Button>
-              {createItem.isError && <p className="text-sm text-red-600">{createItem.error.message}</p>}
-            </div>
-          ) : (
+          {!isCreate && (
             <>
               <div className="flex flex-wrap items-center gap-2">
-                {dirty && (
-                  <Button size="sm" loading={update.isPending} onClick={saveChanges}>
-                    Save changes
-                  </Button>
-                )}
                 {item!.status === 'suggested' && (
                   <Button size="sm" variant="secondary" onClick={() => setStatus('approved')}>
                     Approve
@@ -312,14 +297,15 @@ export function ItemDrawer({
                   </Button>
                 )}
                 {!confirmingDelete && (
-                  <Button size="sm" variant="ghost" onClick={() => setConfirmingDelete(true)}>
+                  <Button size="sm" variant="ghost" className="text-danger" onClick={() => setConfirmingDelete(true)}>
+                    <Trash2 className="size-3.5" />
                     Delete
                   </Button>
                 )}
               </div>
               {confirmingDelete && (
-                <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3">
-                  <p className="flex-1 text-xs text-red-700">This can't be undone.</p>
+                <div className="flex flex-wrap items-center gap-2 rounded-md bg-danger-bg p-3 ring-1 ring-danger/20 ring-inset">
+                  <p className="flex-1 text-sm text-danger">This can't be undone.</p>
                   <Button size="sm" variant="ghost" onClick={() => setConfirmingDelete(false)}>
                     Cancel
                   </Button>
@@ -333,15 +319,12 @@ export function ItemDrawer({
                   </Button>
                 </div>
               )}
-              {update.isError && <p className="text-sm text-red-600">{update.error.message}</p>}
-              {deleteItem.isError && <p className="text-sm text-red-600">{deleteItem.error.message}</p>}
+              {update.isError && !dirty && <Notice tone="danger">{update.error.message}</Notice>}
+              {deleteItem.isError && <Notice tone="danger">{deleteItem.error.message}</Notice>}
 
-              <hr className="border-zinc-100" />
+              <hr className="border-line" />
 
-              <div>
-                <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-zinc-600">
-                  Lifecycle stage
-                </p>
+              <FieldGroup label="Lifecycle stage">
                 <div className="flex flex-wrap items-center gap-2">
                   <Select
                     value={item!.lifecycle_stage}
@@ -350,7 +333,7 @@ export function ItemDrawer({
                   >
                     {LIFECYCLE_ORDER.map((stage) => (
                       <option key={stage} value={stage}>
-                        {stage[0].toUpperCase() + stage.slice(1)}
+                        {LIFECYCLE_STYLES[stage].label}
                       </option>
                     ))}
                   </Select>
@@ -365,14 +348,33 @@ export function ItemDrawer({
                     </Button>
                   )}
                 </div>
-              </div>
-
+              </FieldGroup>
             </>
           )}
           </>
           )}
         </div>
-      </aside>
-    </div>
+
+        {(isCreate || dirty) && (
+          <footer className="space-y-3 border-t border-line bg-white p-4 sm:px-6">
+            {isCreate
+              ? createItem.isError && <Notice tone="danger">{createItem.error.message}</Notice>
+              : update.isError && <Notice tone="danger">{update.error.message}</Notice>}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span className="text-sm text-body">{isCreate ? 'Creates the post with its date, time and title. Fill in the rest next.' : 'You have unsaved changes.'}</span>
+              {isCreate ? (
+                <Button loading={createItem.isPending} disabled={!draft.title.trim()} onClick={createPost}>
+                  Create post
+                </Button>
+              ) : (
+                <Button loading={update.isPending} onClick={saveChanges}>
+                  Save changes
+                </Button>
+              )}
+            </div>
+          </footer>
+        )}
+      </div>
+    </ModalSurface>
   )
 }

@@ -37,27 +37,27 @@ export function BrandStylesField({
               aria-pressed={on}
               onClick={() => toggle(o.id)}
               className={cn(
-                'flex items-start gap-2 rounded-xl border p-3 text-left transition',
-                on ? 'border-brand-400 bg-brand-50' : 'border-zinc-200 bg-white hover:border-zinc-300',
+                'flex items-start gap-2 rounded-md border p-3 text-left transition-colors',
+                on ? 'border-ink bg-accent-50 ring-1 ring-ink ring-inset' : 'border-control bg-white hover:bg-canvas',
               )}
             >
               <span
                 className={cn(
-                  'mt-0.5 flex size-4 shrink-0 items-center justify-center rounded border',
-                  on ? 'border-brand-600 bg-brand-600 text-white' : 'border-zinc-300',
+                  'mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-sm border',
+                  on ? 'border-ink bg-ink text-white' : 'border-control bg-white',
                 )}
               >
                 {on && <Check className="size-3" />}
               </span>
               <span>
-                <span className="block text-sm font-medium text-zinc-800">{o.name}</span>
-                <span className="block text-xs leading-relaxed text-zinc-500">{o.description}</span>
+                <span className="block text-sm font-medium text-ink">{o.name}</span>
+                <span className="block text-xs leading-relaxed text-body">{o.description}</span>
               </span>
             </button>
           )
         })}
       </div>
-      <p className="mt-2 text-xs text-zinc-500">
+      <p className="mt-2 text-xs text-body">
         {hasKnown
           ? 'The AI picks one of these per post. You can still choose any style on an individual post.'
           : 'No styles selected. Posts will use Modern SaaS hero.'}

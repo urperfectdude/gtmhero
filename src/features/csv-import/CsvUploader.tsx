@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
-import { Loader2, Upload } from 'lucide-react'
+import { Upload } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Notice } from '@/components/ui/notice'
 import { OpenAIKeyGateBanner } from '@/components/ui/openai-key-gate-banner'
 import { isNoOpenAIKeyError } from '@/lib/aiGate'
 import { CsvImportError } from './csvParser'
@@ -138,47 +139,46 @@ export function CsvUploader({
       )}
 
       {stage && (
-        <div className="flex items-center justify-between gap-3 rounded-xl bg-brand-50 p-3 text-sm text-brand-800">
-          <span className="flex items-center gap-2">
-            <Loader2 className="size-4 animate-spin" />
-            {STAGE_LABEL[stage] ?? 'Working…'}
-          </span>
-          <button type="button" onClick={cancel} className="text-xs font-medium underline hover:no-underline">
-            Cancel
-          </button>
-        </div>
+        <Notice
+          tone="busy"
+          action={
+            <Button type="button" size="sm" variant="link" onClick={cancel}>
+              Cancel
+            </Button>
+          }
+        >
+          {STAGE_LABEL[stage] ?? 'Working…'}
+        </Notice>
       )}
 
       {gateError ? (
         <OpenAIKeyGateBanner />
       ) : (
         error && (
-          <div className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
-            <p>{error}</p>
-            {existingUpload || createdUpload ? (
-              <>
-                <p className="mt-1 text-xs">You can try again without re-uploading.</p>
-                <button
-                  type="button"
-                  onClick={retryAnalysis}
-                  className="mt-1 text-xs font-medium underline hover:no-underline"
-                >
+          <Notice
+            tone="danger"
+            title={error}
+            action={
+              (existingUpload || createdUpload) && (
+                <Button type="button" size="sm" variant="secondary" onClick={retryAnalysis}>
                   Try again
-                </button>
-              </>
-            ) : null}
-          </div>
+                </Button>
+              )
+            }
+          >
+            {(existingUpload || createdUpload) && <p>You can try again without re-uploading.</p>}
+          </Notice>
         )
       )}
 
       {summary && !stage && (
-        <p className="text-sm text-emerald-700">
+        <Notice tone="success">
           {summary.rowCount} row{summary.rowCount === 1 ? '' : 's'} analyzed
           {summary.skippedCount > 0 && `, ${summary.skippedCount} skipped`}. See below.
-        </p>
+        </Notice>
       )}
 
-      {encodingNote && <p className="text-xs text-zinc-500">{encodingNote}</p>}
+      {encodingNote && <p className="text-xs text-body">{encodingNote}</p>}
     </div>
   )
 }

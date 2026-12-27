@@ -1,5 +1,9 @@
-import { FileSpreadsheet } from 'lucide-react'
+import { FileSpreadsheet, Trash2 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { Notice } from '@/components/ui/notice'
+import { ErrorState, LoadingState } from '@/components/ui/states'
 import { useCsvUploads, useDeleteCsvUpload, type CsvUpload } from './queries'
 
 /** Story 5's management list: past uploads with their approval state and
@@ -24,50 +28,72 @@ export function CsvUploadsList({
   }
 
   return (
-    <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
-      <h2 className="mb-4 flex items-center gap-2 text-sm font-semibold text-zinc-700">
-        <FileSpreadsheet className="size-4" />
-        Imported CSVs
-      </h2>
-      {uploads.isLoading ? (
-        <p className="text-sm text-zinc-400">Loading…</p>
-      ) : !uploads.data?.length ? (
-        <p className="text-sm text-zinc-400">No CSVs imported yet.</p>
+    <Card title="Imported CSVs" icon={FileSpreadsheet}>
+      {!uploads.data ? (
+        uploads.isError ? (
+          <ErrorState
+            title="We couldn't load your imported CSVs."
+            onRetry={() => uploads.refetch()}
+            retrying={uploads.isFetching}
+          />
+        ) : (
+          <LoadingState />
+        )
+      ) : uploads.data.length === 0 ? (
+        <p className="text-sm text-body">No CSVs imported yet. Upload one above to learn from past posts.</p>
       ) : (
         <ol className="space-y-3">
           {uploads.data.map((upload) => (
-            <li key={upload.id} className="rounded-xl border border-zinc-100 bg-zinc-50/50 p-3">
+            <li key={upload.id} className="rounded-md border border-line p-3">
               <div className="mb-1 flex items-center justify-between gap-2">
                 <span className="truncate text-sm font-medium">{upload.filename}</span>
                 {upload.applied_version_id ? (
-                  <Badge className="border-emerald-200 bg-emerald-50 text-emerald-700">Approved</Badge>
+                  <Badge tone="success">Approved</Badge>
                 ) : (
                   <Badge>Not yet approved</Badge>
                 )}
               </div>
-              <p className="text-xs text-zinc-500">
+              <p className="text-xs text-body">
                 {new Date(upload.uploaded_at).toLocaleDateString()} · {upload.row_count} row
                 {upload.row_count === 1 ? '' : 's'} analyzed
                 {upload.skipped_row_count > 0 && `, ${upload.skipped_row_count} skipped`}
               </p>
-              <div className="mt-2 flex flex-wrap gap-3 text-xs font-medium">
+              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2">
                 {upload.analysis && (
-                  <button onClick={() => onReview(upload)} className="text-brand-600 hover:underline">
+                  <Button size="sm" variant="link" onClick={() => onReview(upload)}>
                     Review
-                  </button>
+                  </Button>
                 )}
-                <button onClick={() => onReanalyze(upload)} className="text-brand-600 hover:underline">
+                <Button size="sm" variant="link" onClick={() => onReanalyze(upload)}>
                   Re-analyze
-                </button>
-                <button onClick={() => handleDelete(upload)} className="text-red-600 hover:underline">
+                </Button>
+                <Button size="sm" variant="link" className="text-danger" onClick={() => handleDelete(upload)}>
+                  <Trash2 className="size-3" />
                   Delete
-                </button>
+                </Button>
               </div>
             </li>
           ))}
         </ol>
       )}
-      {del.isError && <p className="mt-2 text-xs text-red-600">{del.error.message}</p>}
-    </div>
+      {uploads.data && uploads.isError && (
+        <Notice
+          tone="warning"
+          className="mt-3"
+          action={
+            <Button size="sm" variant="secondary" onClick={() => uploads.refetch()} loading={uploads.isFetching}>
+              Retry
+            </Button>
+          }
+        >
+          We couldn't refresh this list.
+        </Notice>
+      )}
+      {del.isError && (
+        <Notice tone="danger" className="mt-3">
+          {del.error.message}
+        </Notice>
+      )}
+    </Card>
   )
 }

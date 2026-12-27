@@ -23,17 +23,17 @@ export function LogoCandidateCard({
   keeping: boolean
 }) {
   return (
-    <div className="flex items-center gap-4 rounded-xl border border-zinc-200 bg-zinc-50/50 p-4">
-      <div className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-zinc-200 bg-white">
+    <div className="flex items-center gap-4 rounded-md border border-line bg-canvas p-4">
+      <div className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-sm border border-line bg-white">
         <img src={candidate.previewDataUrl} alt="Extracted logo candidate" className="size-full object-contain" />
       </div>
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium text-zinc-700">
+        <p className="text-sm font-medium text-ink">
           {SOURCE_LABEL[candidate.source] ?? 'Found on your site'}
         </p>
-        <p className="mt-0.5 truncate text-xs text-zinc-400">{candidate.sourceUrl}</p>
-        <div className="mt-2 flex gap-2">
-          <Button type="button" size="sm" onClick={onKeep} loading={keeping} disabled={keeping}>
+        <p className="mt-0.5 truncate text-xs text-muted">{candidate.sourceUrl}</p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <Button type="button" size="sm" variant="secondary" onClick={onKeep} loading={keeping} disabled={keeping}>
             <Check className="size-3.5" />
             Keep this logo
           </Button>

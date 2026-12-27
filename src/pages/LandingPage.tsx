@@ -1,101 +1,107 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
-import { ArrowRight, CalendarRange, Check, Compass, Download, PenTool, Send } from 'lucide-react'
+import { ArrowRight, Check, Plus } from 'lucide-react'
 import { useAuth } from '@/auth/AuthProvider'
-import { cn, normalizeUrl, stashLandingWebsite } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
+import { buttonClass } from '@/components/ui/button-styles'
+import { Logo } from '@/components/ui/logo'
+import { BookCallLink } from '@/features/landing/BookCallLink'
+import { ReviewNote } from '@/features/landing/Samples'
+import { Showcase } from '@/features/landing/Showcase'
+import { StartForm } from '@/features/strategy/StartForm'
+import { lastStrategy } from '@/features/strategy/storage'
+import { STRATEGY_OPEN } from '@/lib/links'
+import { cn, delay, goToSection } from '@/lib/utils'
 
-const steps = [
+const NAV = [
+  { id: 'product', label: 'Product' },
+  { id: 'how-it-works', label: 'How it works' },
+  { id: 'experts', label: 'Done for you' },
+  { id: 'questions', label: 'Questions' },
+]
+
+const STEPS = STRATEGY_OPEN ? [
+  { title: 'Enter your website.', body: 'gtmhero reads it and learns what you sell and who you serve.' },
+  { title: 'Get your strategy.', body: 'Answer a few quick questions and get a 90-day plan, with your first week laid out task by task.' },
+  { title: 'Create your content.', body: 'Create an account to plan the month and make the graphics in the same place.' },
+] : [
+  { title: 'Create your account.', body: 'Add your OpenAI key and your website. gtmhero drafts what it knows about your business.' },
+  { title: 'Plan your month.', body: 'Set a goal and how often you want to post, and get a month of ideas.' },
+  { title: 'Make your posts.', body: 'Approve a wireframe, get the finished graphic and download it.' },
+]
+
+const EXPERTS_DO = ['Own your strategy.', 'Post the content.', 'Analyse what works.', 'Decide what to change.']
+
+const QUESTIONS: { q: string; a: React.ReactNode }[] = [
   {
-    icon: Compass,
-    title: 'Understand',
-    body: 'AI reads your website and turns it into a living business context: positioning, messaging, pillars. You approve it, and it keeps learning from you.',
+    q: 'What is gtmhero?',
+    a: `An AI go-to-market platform. It ${STRATEGY_OPEN ? 'writes your strategy from your website' : 'learns your business from your website'}, plans your content for the month and creates the graphics. If you want it done for you, assigned experts can run it all.`,
   },
   {
-    icon: PenTool,
-    title: 'Plan',
-    body: 'Set a monthly goal and cadence. Your whole month of content gets drafted at once: ideas, captions, and visuals you approve before anything ships.',
+    q: 'Is the free strategy really free?',
+    a: 'Yes. You do not need an account, a card or an API key. We limit how many we write each day.',
   },
   {
-    icon: Send,
-    title: 'Execute',
-    body: 'Ideating, creating, posting. One motion across every platform, so marketing keeps happening while you keep building.',
+    q: 'What do I need for the content tool?',
+    a: 'An account and your own OpenAI key. OpenAI bills you directly for what you create.',
+  },
+  {
+    q: 'Does gtmhero post for me?',
+    a: 'The software creates graphics and captions for you to download and post. With a membership, your experts do the posting.',
+  },
+  {
+    q: 'What do I get as a member?',
+    a: 'Assigned experts who take ownership of your GTM strategy end to end, using the same platform.',
+  },
+  {
+    q: 'What does outcome-based mean?',
+    a: 'We organise the work around your goals, not a number of posts. Your experts look at what works, improve it and do more of it. We cannot guarantee specific results.',
+  },
+  { q: 'How much does membership cost?', a: 'We discuss pricing on the call.' },
+  {
+    q: 'What do you do with my website and answers?',
+    a: (
+      <>
+        We send them to OpenAI to write your strategy and keep the result for up to 120 days. You can delete it at any time.{' '}
+        <Link to="/privacy" className="text-ink underline decoration-control underline-offset-4 hover:decoration-ink">
+          Privacy
+        </Link>
+      </>
+    ),
   },
 ]
 
-const PLACEHOLDER_SITES = ['apple.com', 'yourcompany.com']
+/** Questions about the free strategy, shown only while it is offered. */
+const STRATEGY_QUESTIONS = ['Is the free strategy really free?', 'What do you do with my website and answers?']
+const SHOWN_QUESTIONS = STRATEGY_OPEN ? QUESTIONS : QUESTIONS.filter(({ q }) => !STRATEGY_QUESTIONS.includes(q))
+const START_LABEL = STRATEGY_OPEN ? 'Get my free GTM strategy' : 'Create your account'
 
-/** Types the words out one by one in a loop: type, hold, delete, next.
- * Falls back to the last word as a static placeholder for reduced motion. */
-function useTypingPlaceholder(words: string[], enabled: boolean) {
-  const [text, setText] = useState(words[words.length - 1])
-  useEffect(() => {
-    if (!enabled) return
-    let wordIndex = 0
-    let length = 0
-    let deleting = false
-    let timer: number
-    const tick = () => {
-      const word = words[wordIndex]
-      length += deleting ? -1 : 1
-      setText(word.slice(0, length))
-      let delay = deleting ? 40 : 95
-      if (!deleting && length === word.length) {
-        deleting = true
-        delay = 1600 // hold the full word before deleting
-      } else if (deleting && length === 0) {
-        deleting = false
-        wordIndex = (wordIndex + 1) % words.length
-        delay = 400
-      }
-      timer = window.setTimeout(tick, delay)
-    }
-    timer = window.setTimeout(tick, 500)
-    return () => window.clearTimeout(timer)
-  }, [words, enabled])
-  return text
-}
+const START_FORM = 'start-form'
+const SECTION = 'mx-auto max-w-6xl px-4 py-20 lg:py-28'
 
-/** Fades content up once it scrolls into view; shows immediately for reduced motion. */
-function Reveal({
-  children,
-  delay = 0,
-  className,
-}: {
-  children: React.ReactNode
-  delay?: number
-  className?: string
-}) {
+/** Fades content up once it scrolls into view. Never hides it when motion is reduced. */
+function Reveal({ children, wait = 0 }: { children: React.ReactNode; wait?: number }) {
   const ref = useRef<HTMLDivElement>(null)
   const [shown, setShown] = useState(false)
-
   useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      setShown(true)
-      return
-    }
     const observer = new IntersectionObserver(
       ([entry]) => {
-        if (entry.isIntersecting) {
-          setShown(true)
-          observer.disconnect()
-        }
+        if (!entry.isIntersecting) return
+        setShown(true)
+        observer.disconnect()
       },
-      { threshold: 0.15 },
+      { threshold: 0.1 },
     )
-    observer.observe(el)
+    observer.observe(ref.current!)
     return () => observer.disconnect()
   }, [])
-
   return (
     <div
       ref={ref}
-      style={{ transitionDelay: `${delay}ms` }}
+      style={{ transitionDelay: `${wait}ms` }}
       className={cn(
-        'transition-all duration-700 ease-out',
-        shown ? 'translate-y-0 opacity-100' : 'translate-y-6 opacity-0',
-        className,
+        'transition duration-700 ease-out motion-reduce:translate-y-0 motion-reduce:opacity-100 print:translate-y-0 print:opacity-100',
+        !shown && 'translate-y-5 opacity-0',
       )}
     >
       {children}
@@ -106,274 +112,192 @@ function Reveal({
 export function LandingPage() {
   const { session } = useAuth()
   const navigate = useNavigate()
-  const [site, setSite] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const [scrolled, setScrolled] = useState(false)
-  const placeholder = useTypingPlaceholder(
-    PLACEHOLDER_SITES,
-    typeof window === 'undefined' ? false : !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-  )
+  const [previous] = useState(() => lastStrategy.get())
 
-  // Header is transparent over the hero and gains its fill only once the page scrolls.
-  useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 8)
-    onScroll()
-    window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
-  }, [])
+  function goToStart() {
+    if (!STRATEGY_OPEN) return navigate('/login', { state: { mode: 'signup' } })
+    const form = document.getElementById(START_FORM)
+    form?.scrollIntoView({ block: 'center' })
+    form?.querySelector('input')?.focus({ preventScroll: true })
+  }
 
   if (session) return <Navigate to="/" replace />
 
-  function submit(e: React.FormEvent) {
-    e.preventDefault()
-    const normalized = normalizeUrl(site)
-    if (!normalized) {
-      setError('That doesn’t look like a website. Try something like yourcompany.com')
-      return
-    }
-    stashLandingWebsite(normalized)
-    navigate('/login', { state: { mode: 'signup' } })
-  }
-
   return (
-    <div className="relative min-h-screen bg-white text-zinc-900">
-      {/* Layered backdrop: faint grid fading out from the top + a soft brand glow.
-          Lives at the page root so it also paints behind the transparent header. */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 h-[42rem] bg-[linear-gradient(to_right,--alpha(var(--color-zinc-900)/4%)_1px,transparent_1px),linear-gradient(to_bottom,--alpha(var(--color-zinc-900)/4%)_1px,transparent_1px)] bg-[size:56px_56px] [mask-image:radial-gradient(ellipse_75%_60%_at_50%_0%,black,transparent)]"
-      />
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 h-[36rem] bg-[radial-gradient(ellipse_55%_45%_at_50%_-8%,--alpha(var(--color-brand-400)/28%),transparent)]"
-      />
-
-      {/* Nav */}
-      <header
-        className={cn(
-          'sticky top-0 z-40 border-b transition-all duration-300',
-          scrolled ? 'border-zinc-100 bg-white/70 backdrop-blur-md' : 'border-transparent bg-transparent',
-        )}
-      >
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
-          <div className="flex items-center gap-2 font-bold tracking-tight">
-            <span className="flex size-7 items-center justify-center rounded-lg bg-brand-600 text-white">
-              <CalendarRange className="size-4" />
-            </span>
-            gtmhero
-          </div>
-          <nav className="flex items-center gap-2">
-            <Link
-              to="/login"
-              className="rounded-full px-4 py-2 text-sm font-medium text-zinc-600 transition-colors hover:text-zinc-900"
-            >
+    <div className="relative">
+      <header className="sticky top-0 z-40 bg-paper/90 backdrop-blur">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 px-4">
+          <Logo />
+          <nav aria-label="Main" className="hidden gap-7 md:flex">
+            {NAV.map((n) => (
+              <button
+                key={n.id}
+                type="button"
+                onClick={() => goToSection(n.id)}
+                className="draw rounded-sm px-1 py-2 text-sm text-ink"
+              >
+                {n.label}
+              </button>
+            ))}
+          </nav>
+          <div className="flex items-center gap-1 sm:gap-3">
+            <Link to="/login" className="draw mx-1 rounded-sm py-2 text-sm whitespace-nowrap sm:mx-2 text-ink">
               Log in
             </Link>
-            <Link
-              to="/login"
-              state={{ mode: 'signup' }}
-              className="rounded-full bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition-all hover:bg-zinc-700 active:scale-[0.97]"
-            >
-              Get started
-            </Link>
-          </nav>
+            <Button type="button" className="whitespace-nowrap" onClick={goToStart}>
+              Start free
+            </Button>
+          </div>
         </div>
       </header>
 
-      {/* Hero */}
-      <section className="relative">
-        <div className="relative mx-auto max-w-3xl px-6 pt-16 text-center sm:pt-24">
-          <h1 className="text-5xl leading-[1.05] font-bold tracking-tight text-balance motion-safe:animate-fade-up motion-safe:[animation-delay:80ms] sm:text-7xl">
-            Great products don’t win.{' '}
-            <span className="font-display font-normal italic text-brand-600">Distributed</span> ones do.
+      <main>
+        <section className="mx-auto max-w-4xl px-4 pt-14 pb-20 text-center sm:pt-24 lg:pb-28">
+          <p className="animate-rise text-sm text-balance text-body sm:text-base">The AI go-to-market platform</p>
+          <h1 className="type-display mt-5 animate-rise" style={delay(80)}>
+            <span className="inline-block text-balance">Great products don't win.</span> <span className="inline-block text-balance">Distributed ones do.</span>
           </h1>
-          <p className="mx-auto mt-6 max-w-xl text-lg text-pretty text-zinc-500 motion-safe:animate-fade-up motion-safe:[animation-delay:160ms]">
-            It learns your business, drafts your go-to-market plan, and runs the whole
-            marketing motion, while you get back to building.
+          <p className="mx-auto mt-6 max-w-xl animate-rise text-base text-pretty text-body sm:text-lg" style={delay(160)}>
+            {STRATEGY_OPEN
+              ? 'Enter your website. Get your go-to-market strategy, a month of content and the graphics to go with it. Your strategy is free.'
+              : 'Plan a month of content around your goal, and turn every idea into a finished graphic. All in one place.'}
           </p>
-
-          {/* CTA */}
-          <form
-            onSubmit={submit}
-            className="mx-auto mt-10 max-w-xl motion-safe:animate-fade-up motion-safe:[animation-delay:240ms]"
-          >
-            <div className="group flex items-center gap-2 rounded-full border border-zinc-200 bg-white p-2 pl-5 shadow-lg shadow-zinc-900/5 transition-all duration-300 focus-within:border-brand-400 focus-within:shadow-xl focus-within:shadow-brand-500/10 focus-within:ring-4 focus-within:ring-brand-500/10 hover:shadow-xl">
-              <input
-                type="text"
-                value={site}
-                onChange={(e) => {
-                  setSite(e.target.value)
-                  setError(null)
-                }}
-                placeholder={placeholder}
-                aria-label="Your business website"
-                className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-zinc-400"
-              />
-              <button
-                type="submit"
-                className="group/btn flex shrink-0 items-center gap-1.5 rounded-full bg-brand-600 px-5 py-3 text-sm font-semibold text-white transition-all hover:bg-brand-700 active:scale-[0.97]"
-              >
-                Draft my GTM plan
-                <ArrowRight className="size-4 transition-transform duration-200 group-hover/btn:translate-x-0.5" />
-              </button>
-            </div>
-            {error ? (
-              <p className="mt-3 text-sm text-red-600">{error}</p>
+          <div className="mx-auto mt-10 max-w-2xl animate-rise" style={delay(240)}>
+            {STRATEGY_OPEN ? (
+              <StartForm id={START_FORM} onBlocked={(blocked) => navigate('/strategy', { state: { blocked } })} />
             ) : (
-              <p className="mt-3 text-sm text-zinc-400">
-                Your website is all it needs. AI reads it and drafts your first month of marketing.
-              </p>
+              <Button type="button" size="lg" onClick={goToStart}>
+                {START_LABEL}
+              </Button>
             )}
-          </form>
-        </div>
-
-        {/* Product mock: idea → wireframe → graphic */}
-        <Reveal className="relative mx-auto max-w-4xl px-6 pt-16 pb-24" delay={100}>
-          <div className="relative">
-            {/* Floating badges */}
-            <div className="absolute -top-3 right-6 z-10 flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-600 shadow-md motion-safe:animate-float sm:right-10">
-              <span className="flex size-4 items-center justify-center rounded-full bg-emerald-500 text-white">
-                <Check className="size-2.5" />
-              </span>
-              Wireframe approved
-            </div>
-            <div className="absolute -bottom-3 left-6 z-10 flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-600 shadow-md motion-safe:animate-float motion-safe:[animation-delay:1.4s] sm:left-10">
-              <CalendarRange className="size-3.5 text-brand-500" />
-              22 posts drafted
-            </div>
-
-            <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl shadow-zinc-900/10">
-              {/* Window chrome */}
-              <div className="flex items-center gap-2 border-b border-zinc-100 bg-zinc-50/50 px-4 py-3">
-                <span className="size-2.5 rounded-full bg-zinc-200" />
-                <span className="size-2.5 rounded-full bg-zinc-200" />
-                <span className="size-2.5 rounded-full bg-zinc-200" />
-                <span className="ml-3 text-xs font-medium text-zinc-400">
-                  July · Launch waitlist campaign
-                </span>
-              </div>
-
-              <div className="grid gap-px bg-zinc-100 sm:grid-cols-3">
-                {/* Idea */}
-                <div className="bg-white p-5 text-left">
-                  <p className="text-[10px] font-semibold tracking-widest text-zinc-400 uppercase">
-                    1 · Idea
-                  </p>
-                  <p className="mt-3 text-sm font-semibold">Day 08 · Why we killed our roadmap</p>
-                  <div className="mt-3 space-y-2">
-                    <div className="h-2 w-full rounded-full bg-zinc-100" />
-                    <div className="h-2 w-4/5 rounded-full bg-zinc-100" />
-                    <div className="h-2 w-3/5 rounded-full bg-zinc-100" />
-                  </div>
-                  <span className="mt-4 inline-block rounded-full bg-brand-50 px-2.5 py-1 text-[11px] font-medium text-brand-700">
-                    From your context
-                  </span>
-                </div>
-
-                {/* Wireframe */}
-                <div className="bg-white p-5 text-left">
-                  <p className="text-[10px] font-semibold tracking-widest text-zinc-400 uppercase">
-                    2 · Wireframe
-                  </p>
-                  <pre className="mt-3 rounded-lg bg-zinc-50 p-3 font-mono text-[11px] leading-relaxed text-zinc-500">
-                    {'┌──────────────┐\n│ BOLD CLAIM   │\n│ ▢ chart      │\n│ CTA →        │\n└──────────────┘'}
-                    <span className="motion-safe:animate-blink">▌</span>
-                  </pre>
-                  <span className="mt-3 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700">
-                    <Check className="size-3" /> Approved
-                  </span>
-                </div>
-
-                {/* Graphic */}
-                <div className="bg-white p-5 text-left">
-                  <p className="text-[10px] font-semibold tracking-widest text-zinc-400 uppercase">
-                    3 · Post
-                  </p>
-                  <div className="mt-3 flex aspect-[4/3] flex-col justify-between rounded-lg bg-gradient-to-br from-brand-500 via-brand-600 to-brand-800 p-3.5 text-white shadow-inner">
-                    <p className="text-sm leading-snug font-bold">
-                      We killed our roadmap. Revenue doubled.
-                    </p>
-                    <div className="flex items-end justify-between">
-                      <div className="flex items-end gap-1">
-                        <span className="block h-2 w-1.5 rounded-sm bg-white/40" />
-                        <span className="block h-3.5 w-1.5 rounded-sm bg-white/60" />
-                        <span className="block h-5 w-1.5 rounded-sm bg-white/90" />
-                      </div>
-                      <span className="text-[9px] font-medium tracking-wide text-white/70 uppercase">
-                        gtmhero
-                      </span>
-                    </div>
-                  </div>
-                  <span className="mt-3 inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-zinc-600">
-                    <Download className="size-3" /> Ready to publish
-                  </span>
-                </div>
-              </div>
-            </div>
           </div>
-        </Reveal>
-      </section>
+          <p className="mt-6 flex animate-rise flex-wrap items-center justify-center gap-x-2 text-sm text-body" style={delay(320)}>
+            Rather have experts run it? <BookCallLink variant="link" size="md" />
+          </p>
+          {STRATEGY_OPEN && previous && (
+            <Link to={`/strategy/${previous}`} className={buttonClass({ variant: 'link', className: 'mt-3' })}>
+              Continue your strategy
+              <ArrowRight className="nudge size-3.5" aria-hidden="true" />
+            </Link>
+          )}
+        </section>
 
-      {/* How it works */}
-      <section className="border-t border-zinc-100 bg-zinc-50/50">
-        <div className="mx-auto max-w-5xl px-6 py-24">
-          <Reveal className="text-center">
-            <p className="text-xs font-semibold tracking-widest text-brand-600 uppercase">
-              How it works
-            </p>
-            <h2 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">
-              Marketing, reduced to <span className="font-display font-normal italic">approve</span>.
+        <section className={SECTION}>
+          <Reveal>
+            <h2 id="product" tabIndex={-1} className="type-h1 mb-12 max-w-2xl scroll-mt-28 text-balance outline-none lg:mb-16">
+              From your website to finished posts.
             </h2>
           </Reveal>
-          <div className="mt-14 grid gap-5 sm:grid-cols-3">
-            {steps.map((step, i) => (
-              <Reveal key={step.title} delay={i * 120}>
-                <div className="group h-full rounded-2xl border border-zinc-200 bg-white p-6 transition-all duration-300 hover:-translate-y-1 hover:border-brand-200 hover:shadow-lg hover:shadow-brand-500/5">
-                  <div className="flex items-center justify-between">
-                    <span className="flex size-10 items-center justify-center rounded-xl bg-brand-50 text-brand-600 transition-colors duration-300 group-hover:bg-brand-600 group-hover:text-white">
-                      <step.icon className="size-4.5" />
-                    </span>
-                    <span className="text-xs font-semibold tracking-widest text-zinc-300 transition-colors duration-300 group-hover:text-brand-300">
-                      0{i + 1}
-                    </span>
-                  </div>
-                  <h3 className="mt-5 text-lg font-semibold">{step.title}</h3>
-                  <p className="mt-2 text-sm leading-relaxed text-zinc-500">{step.body}</p>
-                </div>
-              </Reveal>
+          <Reveal wait={100}>
+            <Showcase />
+          </Reveal>
+        </section>
+
+        <section className={SECTION}>
+          <Reveal>
+            <h2 id="how-it-works" tabIndex={-1} className="type-h1 scroll-mt-28 text-balance outline-none">
+              Live in three steps.
+            </h2>
+          </Reveal>
+          <ol className="mt-12 grid gap-10 md:grid-cols-3 md:gap-12 lg:mt-16">
+            {STEPS.map((step, i) => (
+              <li key={step.title}>
+                <Reveal wait={i * 140}>
+                  <span className="type-h3 flex size-10 items-center justify-center rounded-full bg-accent tabular-nums">{i + 1}</span>
+                  <h3 className="type-h2 mt-5">{step.title}</h3>
+                  <p className="mt-2 max-w-sm text-body">{step.body}</p>
+                </Reveal>
+              </li>
+            ))}
+          </ol>
+          <div className="mt-12 flex flex-wrap items-center gap-x-5 gap-y-3">
+            <Button type="button" size="lg" onClick={goToStart}>
+              {START_LABEL}
+            </Button>
+          </div>
+        </section>
+
+        <section className={cn(SECTION, 'grid gap-12 lg:grid-cols-2 lg:items-center lg:gap-16')}>
+          <Reveal>
+            <p className="text-sm text-muted">Done for you</p>
+            <h2 id="experts" tabIndex={-1} className="type-h1 mt-2 scroll-mt-28 text-balance outline-none">
+              No time to run it? Our experts will.
+            </h2>
+            <p className="mt-5 max-w-lg text-pretty text-body sm:text-lg">
+              Become a member and get assigned experts who own your go-to-market end to end. They work towards your goals, and double
+              down on what works.
+            </p>
+            <ul className="mt-6 grid gap-x-8 gap-y-3 sm:grid-cols-2">
+              {EXPERTS_DO.map((item) => (
+                <li key={item} className="flex items-center gap-3">
+                  <Check className="size-4 shrink-0 text-accent-ink" aria-hidden="true" />
+                  {item}
+                </li>
+              ))}
+            </ul>
+            <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-3">
+              <BookCallLink />
+              <p className="text-sm text-body">A paid membership. We discuss pricing on the call.</p>
+            </div>
+          </Reveal>
+          <Reveal wait={120}>
+            <figure className="panel overflow-clip border border-line bg-white">
+              <figcaption className="flex items-center justify-between border-b border-line px-5 py-3 text-sm text-muted sm:px-8">
+                <span className="font-medium text-ink">Expert review</span>
+                Example, made-up business
+              </figcaption>
+              <ReviewNote />
+            </figure>
+          </Reveal>
+        </section>
+
+        <section className={cn(SECTION, 'grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:gap-16')}>
+          <h2 id="questions" tabIndex={-1} className="type-h1 scroll-mt-28 outline-none">
+            Good questions.
+          </h2>
+          <div className="divide-y divide-line border-y border-line">
+            {SHOWN_QUESTIONS.map(({ q, a }) => (
+              <details key={q} name="questions" className="smooth group">
+                <summary className="type-h3 flex cursor-pointer list-none items-center justify-between gap-4 py-5 [&::-webkit-details-marker]:hidden">
+                  <span className="transition-[translate] duration-300 group-hover:translate-x-1">{q}</span>
+                  <Plus className="size-4 shrink-0 text-muted transition-[rotate,color] duration-300 group-open:rotate-45 group-hover:text-ink" aria-hidden="true" />
+                </summary>
+                <p className="max-w-2xl pb-6 text-body">{a}</p>
+              </details>
             ))}
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* Bottom CTA */}
-      <section className="px-6 py-24">
-        <Reveal className="mx-auto max-w-4xl">
-          <div className="relative overflow-hidden rounded-3xl bg-zinc-900 px-6 py-16 text-center sm:py-20">
-            <div
-              aria-hidden
-              className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_60%_70%_at_50%_110%,--alpha(var(--color-brand-500)/35%),transparent)]"
-            />
-            <div className="relative">
-              <h2 className="text-3xl font-bold tracking-tight text-balance text-white sm:text-4xl">
-                Build in public, without doing the{' '}
-                <span className="font-display font-normal italic text-brand-300">publicity</span>.
+        <section className="mx-auto max-w-6xl px-4 pb-20 lg:pb-28">
+          <Reveal>
+            <div className="rounded-2xl bg-ink px-6 py-16 text-center text-white sm:py-24">
+              <h2 className="type-h1 mx-auto max-w-2xl text-balance">
+                Your next customers are out there. Go and get them.
               </h2>
-              <Link
-                to="/login"
-                state={{ mode: 'signup' }}
-                className="group mt-8 inline-flex items-center gap-2 rounded-full bg-white px-6 py-3 text-sm font-semibold text-zinc-900 transition-all hover:bg-brand-50 active:scale-[0.97]"
-              >
-                Get started free
-                <ArrowRight className="size-4 transition-transform duration-200 group-hover:translate-x-0.5" />
-              </Link>
+              <div className="mt-8 flex flex-wrap justify-center gap-3 [&_:focus-visible]:outline-white">
+                <Button type="button" size="lg" className="bg-accent text-ink hover:bg-[#f7c44d]" onClick={goToStart}>
+                  {START_LABEL}
+                </Button>
+                <BookCallLink variant="ghost" className="text-white hover:bg-white/10 hover:text-white" />
+              </div>
             </div>
-          </div>
-        </Reveal>
-      </section>
+          </Reveal>
+        </section>
+      </main>
 
-      <footer className="border-t border-zinc-100 py-8 text-center text-xs text-zinc-400">
-        © {new Date().getFullYear()} gtmhero · Ship the product. We’ll ship the story.
+      <footer className="border-t border-line">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-8 gap-y-4 px-4 py-8 text-sm text-body">
+          <Logo />
+          <div className="flex gap-6">
+            <Link to="/login" className="underline-offset-4 hover:text-ink hover:underline">
+              Log in
+            </Link>
+            <Link to="/privacy" className="underline-offset-4 hover:text-ink hover:underline">
+              Privacy
+            </Link>
+          </div>
+          <p className="max-sm:w-full">© {new Date().getFullYear()} gtmhero · Ship the product. We'll ship the story.</p>
+        </div>
       </footer>
     </div>
   )

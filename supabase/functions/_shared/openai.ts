@@ -50,7 +50,21 @@ function stripDashesDeep(value: unknown): unknown {
   return value
 }
 
-export async function chatJSON<T>(apiKey: string, system: string, user: string): Promise<T> {
+export interface ChatOptions {
+  signal?: AbortSignal
+  maxOutputTokens?: number // reasoning tokens count towards it
+  reasoningEffort?: string | null
+  /** Called for every answered call, before the answer is parsed, so failed output is counted too. */
+  onUsage?: (usage: { model: string; input_tokens: number; output_tokens: number }) => void
+}
+
+/** Without `options` the request is the same as it has always been. */
+export async function chatJSON<T>(
+  apiKey: string,
+  system: string,
+  user: string,
+  options: ChatOptions = {},
+): Promise<T> {
   const res = await fetch(`${OPENAI_API_BASE}/chat/completions`, {
     method: 'POST',
     headers: {
@@ -64,12 +78,20 @@ export async function chatJSON<T>(apiKey: string, system: string, user: string):
         { role: 'user', content: user },
       ],
       response_format: { type: 'json_object' },
+      ...(options.maxOutputTokens ? { max_completion_tokens: options.maxOutputTokens } : {}),
+      ...(options.reasoningEffort ? { reasoning_effort: options.reasoningEffort } : {}),
     }),
+    signal: options.signal,
   })
   if (!res.ok) {
     throw new Error(`OpenAI chat failed (${res.status}): ${await res.text()}`)
   }
   const data = await res.json()
+  options.onUsage?.({
+    model: data.model ?? CHAT_MODEL,
+    input_tokens: data.usage?.prompt_tokens ?? 0,
+    output_tokens: data.usage?.completion_tokens ?? 0,
+  })
   const content = data.choices?.[0]?.message?.content
   if (!content) throw new Error('OpenAI returned an empty response')
   return stripDashesDeep(JSON.parse(content)) as T

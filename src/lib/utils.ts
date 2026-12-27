@@ -35,25 +35,15 @@ export function normalizeUrl(raw: string): string | null {
   }
 }
 
-// The landing page stashes the visitor's website here so the onboarding wizard
-// can prefill it after signup (localStorage because email confirmation happens
-// in between, so router state wouldn't survive).
-const LANDING_WEBSITE_KEY = 'gtmhero.landing_website'
-
-export function stashLandingWebsite(url: string) {
-  try {
-    localStorage.setItem(LANDING_WEBSITE_KEY, url)
-  } catch {
-    // Storage unavailable (private mode); the wizard just starts blank.
-  }
+/** Scrolls to a section heading and moves focus there. Use this instead of `#id` links, which would
+ * change the HashRouter route. The target needs tabIndex={-1}. */
+export function goToSection(id: string) {
+  const target = document.getElementById(id)
+  if (!target) return
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' })
+  target.focus({ preventScroll: true })
 }
 
-export function takeLandingWebsite(): string {
-  try {
-    const url = localStorage.getItem(LANDING_WEBSITE_KEY) ?? ''
-    if (url) localStorage.removeItem(LANDING_WEBSITE_KEY)
-    return url
-  } catch {
-    return ''
-  }
-}
+/** Inline style that starts an entrance animation later. */
+export const delay = (ms: number) => ({ animationDelay: `${ms}ms` })

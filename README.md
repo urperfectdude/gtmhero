@@ -63,6 +63,7 @@ v1 is download-only.
 2. Add **repository variables** (Settings → Secrets and variables → Actions → *Variables*):
    - `VITE_SUPABASE_URL` — your project URL
    - `VITE_SUPABASE_ANON_KEY` — the anon key (public by design; RLS is the security boundary)
+   - `VITE_STRATEGY_URL` — the free strategy service, e.g. `https://api.example.com/strategy` (see 4)
 3. Add **repository secrets**:
    - `SUPABASE_ACCESS_TOKEN` — personal access token
    - `SUPABASE_PROJECT_ID` — project ref
@@ -108,6 +109,22 @@ docker build -f worker/Dockerfile -t gtmhero-worker .        # from the repo roo
 GTMHERO_REPO_DIR=/path/to/gtmhero docker compose -f docker-compose.yml \
   -f /path/to/gtmhero/worker/docker-compose.worker.yml up -d
 ```
+
+### 4. Free strategy service (on the same droplet)
+
+`worker/strategy/` serves the free strategy tool on the homepage. It uses the worker's image but runs as its
+own process with its own env file, because it holds **your** OpenAI key, which pays for free strategies only.
+
+1. Run `deploy/digitalocean/deploy.sh root@DROPLET_IP`. The first time, it copies the files and stops at the
+   missing `strategy.env`.
+2. On the droplet, in `/opt/gtmhero/deploy/digitalocean`, copy `strategy.env.example` to `strategy.env`, fill it
+   in, then run the script again. It starts both services.
+3. Point a hostname at the droplet and have its reverse proxy (Caddy or nginx) add HTTPS and pass requests to
+   `127.0.0.1:8790`. With Cloudflare, keep the record "DNS only", or the per-visitor limit counts Cloudflare.
+4. Set the repo variable `VITE_STRATEGY_URL` and redeploy the site.
+
+Locally: put `GTM_STRATEGY_OPENAI_KEY` and `GTM_HASH_SECRET` in `worker/.env.local`, then `npm run strategy`.
+Limits and an off switch are in the `gtm_settings` table.
 
 ## Local development
 

@@ -1,92 +1,97 @@
+import { useEffect } from 'react'
 import { NavLink, Navigate, Outlet } from 'react-router-dom'
-import { Building2, CalendarRange, LogOut, Settings } from 'lucide-react'
+import { LogOut } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/auth/AuthProvider'
+import { Button } from '@/components/ui/button'
+import { Logo } from '@/components/ui/logo'
+import { ErrorState, LoadingState } from '@/components/ui/states'
 import { useCurrentContextVersionId } from '@/features/onboarding/queries'
+import { carriedStrategy } from '@/features/strategy/storage'
 import { cn } from '@/lib/utils'
 
 const navItems = [
-  { to: '/', label: 'Calendar', icon: CalendarRange },
-  { to: '/context', label: 'Business Context', icon: Building2 },
-  { to: '/settings', label: 'Settings', icon: Settings },
+  { to: '/', label: 'Calendar' },
+  { to: '/context', label: 'Business Context' },
+  { to: '/settings', label: 'Settings' },
 ]
 
 export function AppLayout() {
   const { session, loading, isPasswordRecovery } = useAuth()
   const contextVersion = useCurrentContextVersionId()
 
-  if (loading || (session && contextVersion.isLoading)) {
-    return (
-      <div className="flex min-h-screen items-center justify-center text-sm text-zinc-400">
-        Loading…
-      </div>
-    )
-  }
+  // Someone with a business context is past onboarding. A strategy carried here must never prefill,
+  // let alone change, what they already have.
+  const onboarded = typeof contextVersion.data === 'string'
+  useEffect(() => {
+    if (onboarded) carriedStrategy.set(null)
+  }, [onboarded])
+
+  // isPending, not isLoading: offline, the query is paused, which is neither loading nor failed,
+  // and the gate must not open on an unknown answer.
+  if (loading || (session && contextVersion.isPending)) return <LoadingState fullScreen />
   // Signed-out visitors land on the marketing page, not straight at the login form.
   if (!session) return <Navigate to="/welcome" replace />
   // A recovering user must set a new password before entering onboarding or the app shell.
   if (isPasswordRecovery) return <Navigate to="/reset-password" replace />
-  if (contextVersion.isError) {
+  // A failed refresh keeps the last confirmed answer. Only an unknown answer blocks.
+  if (contextVersion.data === undefined) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-3 text-sm text-zinc-400">
-        Couldn't check your business profile status.
-        <button
-          onClick={() => contextVersion.refetch()}
-          className="rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-700"
-        >
-          Retry
-        </button>
-      </div>
+      <ErrorState
+        fullScreen
+        title="Couldn't check your business profile status."
+        onRetry={() => contextVersion.refetch()}
+        retrying={contextVersion.isFetching}
+      />
     )
   }
   // Onboarding is mandatory: no current context version → wizard, on every route.
-  if (contextVersion.isSuccess && contextVersion.data === null) {
-    return <Navigate to="/onboarding" replace />
-  }
+  if (contextVersion.data === null) return <Navigate to="/onboarding" replace />
 
   return (
-    <div className="min-h-screen">
-      <header className="sticky top-0 z-40 border-b border-zinc-200 bg-white/80 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4">
-          <div className="flex items-center gap-6">
-            <div className="flex items-center gap-2 font-bold tracking-tight">
-              <span className="flex size-7 items-center justify-center rounded-lg bg-brand-600 text-white">
-                <CalendarRange className="size-4" />
-              </span>
-              gtmhero
-            </div>
-            <nav className="flex items-center gap-1">
-              {navItems.map(({ to, label, icon: Icon }) => (
-                <NavLink
-                  key={to}
-                  to={to}
-                  end={to === '/'}
-                  className={({ isActive }) =>
-                    cn(
-                      'flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors',
-                      isActive ? 'bg-brand-50 text-brand-700' : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900',
-                    )
-                  }
-                >
-                  <Icon className="size-4" />
-                  {label}
-                </NavLink>
-              ))}
-            </nav>
+    <div className="min-h-dvh">
+      <header className="z-40 border-b border-line bg-paper md:sticky md:top-0">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 px-4 md:h-14 md:flex-nowrap">
+          <div className="flex h-14 items-center">
+            <Logo />
           </div>
-          <div className="flex items-center gap-3">
-            <span className="hidden text-xs text-zinc-400 sm:block">{session.user.email}</span>
-            <button
+          <nav aria-label="Main" className="order-last flex w-full gap-5 md:order-none md:mr-auto md:w-auto md:gap-1">
+            {navItems.map(({ to, label }) => (
+              <NavLink
+                key={to}
+                to={to}
+                end={to === '/'}
+                className={({ isActive }) =>
+                  cn(
+                    'relative flex h-11 items-center text-sm whitespace-nowrap transition-colors md:h-14 md:px-3',
+                    isActive
+                      ? 'font-medium text-ink after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:origin-left after:animate-draw after:bg-accent md:after:inset-x-3'
+                      : 'text-body hover:text-ink',
+                  )
+                }
+              >
+                {label}
+              </NavLink>
+            ))}
+          </nav>
+          <div className="flex min-w-0 flex-1 items-center justify-end gap-2 md:flex-initial">
+            <span className="min-w-0 truncate text-xs text-muted" title={session.user.email}>
+              {session.user.email}
+            </span>
+            <Button
+              variant="ghost"
+              size="icon"
               onClick={() => supabase.auth.signOut()}
-              className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900"
+              aria-label="Sign out"
+              className="md:w-auto md:px-3"
             >
               <LogOut className="size-4" />
-              Sign out
-            </button>
+              <span className="hidden md:inline">Sign out</span>
+            </Button>
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-6xl px-4 py-6">
+      <main className="mx-auto max-w-6xl px-4 py-6 md:py-8">
         <Outlet />
       </main>
     </div>

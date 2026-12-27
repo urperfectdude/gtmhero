@@ -30,7 +30,10 @@ server show as already running.
    in `worker/.env.local` and `OPENAI_BASE_URL=http://host.docker.internal:8787/v1` in
    `supabase/.env.local` (restart `functions serve` to pick it up). Only localhost-style hosts
    are honored. Remove both lines to go back to real OpenAI.
-6. **Web app**: `npm run dev` (background), then open the printed URL.
+6. **Free strategy service** (homepage form): `npm run strategy` (background), port 8790. Needs
+   `GTM_STRATEGY_OPENAI_KEY` (the owner's key, or any `sk-...` with the stub) and `GTM_HASH_SECRET`
+   in `worker/.env.local`. End-to-end checks: `deno task --config worker/deno.json gtm-smoke`.
+7. **Web app**: `npm run dev` (background), then open the printed URL.
 
 Useful while running:
 - Studio (DB browser): URL from `supabase status` (default http://127.0.0.1:54323)

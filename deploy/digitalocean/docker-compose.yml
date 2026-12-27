@@ -1,5 +1,6 @@
 # gtmhero worker on a DigitalOcean droplet. Supabase stays on Supabase Cloud.
-# The worker only makes outbound connections, so no port is published.
+# The worker only makes outbound connections. The strategy service takes requests, but only from this
+# machine: a reverse proxy (Caddy or nginx) must add HTTPS and pass them to 127.0.0.1:8790.
 services:
   worker:
     build:
@@ -12,6 +13,29 @@ services:
     # The droplet is shared with other apps: stay small and never starve them.
     mem_limit: 400m
     memswap_limit: 600m
+    cpus: 0.5
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  # The free strategy tool on the homepage. Same image, separate process, own env file.
+  strategy:
+    image: gtmhero-worker
+    pull_policy: never
+    depends_on: [worker]
+    command: ["deno", "run", "--allow-net", "--allow-env", "strategy/main.ts"]
+    restart: unless-stopped
+    # Running AI calls get up to 60 s to finish.
+    stop_grace_period: 75s
+    env_file: strategy.env
+    environment:
+      STRATEGY_HOST: 0.0.0.0
+    ports:
+      - "127.0.0.1:8790:8790"
+    mem_limit: 250m
+    memswap_limit: 350m
     cpus: 0.5
     logging:
       driver: json-file

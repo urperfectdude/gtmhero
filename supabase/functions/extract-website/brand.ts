@@ -23,7 +23,8 @@
 // 16-bit PNGs, and JPEG entirely, degrade to "not
 // decodable" — the exact same best-effort code path already used for
 // WebP/ICO — rather than pulling in a second dependency for JPEG alone.
-import { validateTarget } from './crawl.ts'
+import { validateTarget } from '../_shared/crawl.ts'
+import { pinnedFetch, type PinnedResponse, type VettedTarget } from '../_shared/pinnedFetch.ts'
 
 const PER_LOGO_BYTES = 3 * 1024 * 1024 // one candidate image's fetch cap
 const TOTAL_LOGO_BYTES = 6 * 1024 * 1024 // across every candidate tried this call
@@ -189,78 +190,37 @@ export function rankLogoCandidates(pages: { url: string; html: string }[]): Logo
  * null (never throws) on any failure — the caller skips to the next-best
  * candidate. */
 async function fetchImage(
-  startUrl: URL,
+  start: VettedTarget,
   remainingTotal: number,
   deadline: number,
 ): Promise<{ bytes: Uint8Array; mimeType: string; finalUrl: URL } | null> {
-  let url = startUrl
+  let target = start
   for (let hop = 0; hop <= MAX_LOGO_REDIRECTS; hop++) {
     const timeLeft = deadline - Date.now()
     if (timeLeft <= 0 || remainingTotal <= 0) return null
+    const mimeType = (headers: Headers) => (headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
 
-    let res: Response
+    let res: PinnedResponse
     try {
-      res = await fetch(url, {
-        redirect: 'manual',
-        signal: AbortSignal.timeout(Math.min(LOGO_FETCH_TIMEOUT_MS, timeLeft)),
+      res = await pinnedFetch(target, {
         headers: { 'User-Agent': USER_AGENT, Accept: 'image/*' },
+        timeoutMs: Math.min(LOGO_FETCH_TIMEOUT_MS, timeLeft),
+        maxBytes: Math.min(PER_LOGO_BYTES, remainingTotal),
+        wantBody: (status, headers) =>
+          status >= 200 && status < 300 && ALLOWED_LOGO_CONTENT_TYPES.includes(mimeType(headers)),
       })
+      if (res.status >= 300 && res.status < 400) {
+        const location = res.headers.get('location')
+        if (!location) return null
+        target = await validateTarget(new URL(location, target.url).href)
+        continue
+      }
     } catch {
-      return null
+      return null // includes a body that timed out: skip to the next candidate, never throw
     }
-
-    if (res.status >= 300 && res.status < 400) {
-      const location = res.headers.get('location')
-      await res.body?.cancel()
-      if (!location) return null
-      try {
-        url = await validateTarget(new URL(location, url).href)
-      } catch {
-        return null
-      }
-      continue
-    }
-    if (!res.ok) {
-      await res.body?.cancel()
-      return null
-    }
-    const mimeType = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
-    if (!ALLOWED_LOGO_CONTENT_TYPES.includes(mimeType)) {
-      await res.body?.cancel()
-      return null
-    }
-
-    const cap = Math.min(PER_LOGO_BYTES, remainingTotal)
-    const chunks: Uint8Array[] = []
-    let received = 0
-    let overCap = false
-    const reader = res.body?.getReader()
-    if (reader) {
-      try {
-        while (true) {
-          const { done, value } = await reader.read()
-          if (done) break
-          chunks.push(value)
-          received += value.byteLength
-          if (received > cap) {
-            overCap = true
-            await reader.cancel()
-            break
-          }
-        }
-      } catch {
-        return null // body read timed out/aborted: skip to the next candidate, never throw
-      }
-    }
-    if (overCap) return null // oversized — skip rather than return a truncated image
-
-    const bytes = new Uint8Array(received)
-    let offset = 0
-    for (const chunk of chunks) {
-      bytes.set(chunk, offset)
-      offset += chunk.byteLength
-    }
-    return { bytes, mimeType, finalUrl: url }
+    if (res.status >= 400 || !ALLOWED_LOGO_CONTENT_TYPES.includes(mimeType(res.headers))) return null
+    if (res.truncated) return null // oversized: skip rather than return a cut image
+    return { bytes: res.body, mimeType: mimeType(res.headers), finalUrl: target.url }
   }
   return null
 }

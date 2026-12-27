@@ -1,5 +1,6 @@
+import { STRATEGY_OPEN } from '@/lib/links'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { HashRouter, Route, Routes } from 'react-router-dom'
+import { Navigate, HashRouter, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from '@/auth/AuthProvider'
 import { AppLayout } from '@/components/AppLayout'
 import { LandingPage } from '@/pages/LandingPage'
@@ -9,6 +10,9 @@ import { CalendarPage } from '@/pages/CalendarPage'
 import { ContextPage } from '@/pages/ContextPage'
 import { OnboardingPage } from '@/pages/OnboardingPage'
 import { SettingsPage } from '@/pages/SettingsPage'
+import { PrivacyPage } from '@/pages/PrivacyPage'
+import { StrategyPage } from '@/pages/StrategyPage'
+import { StrategyStartPage } from '@/pages/StrategyStartPage'
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
@@ -24,6 +28,10 @@ export default function App() {
             <Route path="/welcome" element={<LandingPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/reset-password" element={<ResetPasswordPage />} />
+            {/* Public, signed in or out, and outside the onboarding gate. */}
+            <Route path="/strategy" element={STRATEGY_OPEN ? <StrategyStartPage /> : <Navigate to="/welcome" replace />} />
+            <Route path="/strategy/:token" element={<StrategyPage />} />
+            <Route path="/privacy" element={<PrivacyPage />} />
             <Route path="/onboarding" element={<OnboardingPage />} />
             <Route element={<AppLayout />}>
               <Route path="/" element={<CalendarPage />} />

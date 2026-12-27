@@ -5,10 +5,13 @@ import { supabase } from './supabase'
  * human message, so call sites can branch without string-matching. */
 export class ApiError extends Error {
   code?: string
-  constructor(message: string, code?: string) {
+  /** The whole error payload, for the few errors that carry more, such as `resets_at`. */
+  details?: Record<string, unknown>
+  constructor(message: string, code?: string, details?: Record<string, unknown>) {
     super(message)
     this.name = 'ApiError'
     this.code = code
+    this.details = details
   }
 }
 
@@ -21,7 +24,7 @@ export async function invokeFunction<T>(name: string, body: Record<string, unkno
     if (context) {
       try {
         const payload = await context.json()
-        if (payload?.error) throw new ApiError(payload.error, payload.code)
+        if (payload?.error) throw new ApiError(payload.error, payload.code, payload)
       } catch (e) {
         if (e instanceof Error && e.message !== 'Unexpected end of JSON input') throw e
       }

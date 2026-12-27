@@ -9,5 +9,5 @@ COPY --chown=deno:deno worker worker
 WORKDIR /app/worker
 # Cache deps as the runtime user so DENO_DIR/lockfile stay writable by it.
 USER deno
-RUN deno cache main.ts
+RUN deno cache main.ts strategy/main.ts
 CMD ["deno", "run", "--allow-net", "--allow-env", "main.ts"]

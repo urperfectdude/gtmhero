@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import type { CalendarItem } from '@/lib/types'
-import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
+import { Choice } from '@/components/ui/choice'
+import { Notice } from '@/components/ui/notice'
 import { DEFAULT_VISUAL_STYLE_ID, isKnownStyle, styleName, VISUAL_STYLE_OPTIONS } from '@/lib/visualStyles'
 import { useUpdateItem } from '@/features/calendar/queries'
 import { useBrandVisualStyles } from './queries'
@@ -41,51 +43,57 @@ export function ItemStylePicker({
   function chip(id: string) {
     const active = id === effective
     return (
-      <button
+      <Choice
         key={id}
-        type="button"
-        aria-pressed={active}
+        selected={active}
         disabled={locked}
         title={VISUAL_STYLE_OPTIONS.find((o) => o.id === id)?.description}
         onClick={() => pick(id)}
-        className={cn(
-          'rounded-full border px-2.5 py-1 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-60',
-          active
-            ? 'border-brand-600 bg-brand-600 text-white'
-            : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 hover:bg-zinc-50',
-        )}
       >
         {styleName(id)}
-        {active && item.visual_style == null && id === defaultId && <span className="ml-1 opacity-75">(default)</span>}
-      </button>
+        {active && item.visual_style == null && id === defaultId && <span className="font-normal">(default)</span>}
+      </Choice>
     )
   }
 
   return (
-    <div className="mb-4">
+    <div role="group" aria-label="Visual style">
       <div className="mb-1.5 flex items-center justify-between">
-        <span className="text-xs font-semibold text-zinc-600">Visual style</span>
+        <span className="text-sm font-medium">Visual style</span>
         {others.length > 0 && (
-          <button
-            type="button"
-            onClick={() => setShowMore((v) => !v)}
-            className="flex items-center gap-0.5 text-xs font-medium text-brand-600 hover:underline"
-          >
+          <Button type="button" size="sm" variant="link" aria-expanded={expanded} onClick={() => setShowMore((v) => !v)}>
             More styles
             {expanded ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
-          </button>
+          </Button>
         )}
       </div>
       <div className="flex flex-wrap gap-1.5">{brandIds.map(chip)}</div>
       {expanded && others.length > 0 && (
-        <div className="mt-2 flex flex-wrap gap-1.5 border-t border-dashed border-zinc-200 pt-2">{others.map((o) => chip(o.id))}</div>
+        <div className="mt-2 flex flex-wrap gap-1.5 border-t border-dashed border-line pt-2">{others.map((o) => chip(o.id))}</div>
       )}
       {mismatch && (
-        <p className="mt-1.5 text-xs text-amber-600">
+        <p className="mt-1.5 text-xs text-warn">
           Wireframe uses {styleName(wireframeStyle)}. Regenerate to apply {styleName(effective)}.
         </p>
       )}
-      {update.isError && <p className="mt-1.5 text-xs text-red-600">{update.error.message}</p>}
+      {brand.isError && !brand.data && (
+        <Notice
+          tone="danger"
+          className="mt-2"
+          action={
+            <Button type="button" size="sm" variant="secondary" onClick={() => brand.refetch()} loading={brand.isFetching}>
+              Retry
+            </Button>
+          }
+        >
+          Styles are locked because we couldn't load your brand styles.
+        </Notice>
+      )}
+      {update.isError && (
+        <Notice tone="danger" className="mt-2">
+          {update.error.message}
+        </Notice>
+      )}
     </div>
   )
 }

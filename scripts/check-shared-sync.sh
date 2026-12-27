@@ -1,14 +1,19 @@
 #!/bin/sh
-# Fails when the shared VISUAL_STYLE_OPTIONS block drifts between the frontend and Edge Functions
-# (visual-style-presets). Runs as part of `npm run lint`.
+# Fails when a block shared by the frontend and the Edge Functions drifts between its two copies.
+# Runs as part of `npm run lint`.
 set -eu
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-sed -n '/BEGIN VISUAL_STYLE_OPTIONS/,/END VISUAL_STYLE_OPTIONS/p' src/lib/visualStyles.ts > "$tmp/web"
-sed -n '/BEGIN VISUAL_STYLE_OPTIONS/,/END VISUAL_STYLE_OPTIONS/p' supabase/functions/_shared/visualStyles.ts > "$tmp/fn"
-if [ ! -s "$tmp/web" ] || ! diff "$tmp/web" "$tmp/fn" >&2; then
-  echo "VISUAL_STYLE_OPTIONS differs between src/lib/visualStyles.ts and supabase/functions/_shared/visualStyles.ts" >&2
-  exit 1
-fi
-echo "check-shared-sync: VISUAL_STYLE_OPTIONS in sync"
+
+check() { # name, frontend file, function file
+  sed -n "/BEGIN $1/,/END $1/p" "$2" > "$tmp/web"
+  sed -n "/BEGIN $1/,/END $1/p" "$3" > "$tmp/fn"
+  if [ ! -s "$tmp/web" ] || ! diff "$tmp/web" "$tmp/fn" >&2; then
+    echo "$1 differs between $2 and $3" >&2
+    exit 1
+  fi
+  echo "check-shared-sync: $1 in sync"
+}
+check VISUAL_STYLE_OPTIONS src/lib/visualStyles.ts supabase/functions/_shared/visualStyles.ts
+check GTM_SHARED src/features/strategy/types.ts worker/strategy/shape.ts

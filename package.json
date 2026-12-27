@@ -6,9 +6,10 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "lint": "oxlint && sh scripts/check-shared-sync.sh",
+    "lint": "oxlint && sh scripts/check-shared-sync.sh && sh scripts/check-owner-key.sh && sh scripts/check-privacy-contact.sh",
     "preview": "vite preview",
     "worker": "deno task --config worker/deno.json start",
+    "strategy": "deno task --config worker/deno.json strategy",
     "worker:stub": "deno task --config worker/deno.json stub",
     "worker:check": "deno task --config worker/deno.json check"
   },

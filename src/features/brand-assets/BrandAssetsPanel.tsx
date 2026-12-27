@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { ImageIcon, Trash2, Upload } from 'lucide-react'
 import { signedUrl } from '@/lib/api'
-import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/field'
+import { Notice } from '@/components/ui/notice'
+import { ErrorState, LoadingState } from '@/components/ui/states'
 import {
   useBrandLogos,
   useDeleteBrandLogo,
@@ -71,39 +73,45 @@ export function BrandAssetsPanel({ compact }: { compact?: boolean }) {
   }
 
   return (
-    <div className={cn('rounded-2xl border border-zinc-200 bg-white shadow-sm', compact ? 'p-4' : 'p-5')}>
-      <div className="mb-4 flex items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-sm font-semibold text-zinc-700">
-          <ImageIcon className="size-4" />
-          Brand assets
-        </h2>
-        <span className="text-xs text-zinc-400">
-          {logos.data?.length ?? 0}/{LOGO_SOFT_CAP}
-        </span>
-      </div>
-
-      {logos.isLoading ? (
-        <p className="text-sm text-zinc-400">Loading…</p>
-      ) : !logos.data?.length ? (
-        <p className="mb-4 text-sm text-zinc-400">
+    <Card
+      title="Brand assets"
+      icon={ImageIcon}
+      className={compact ? 'p-4 sm:p-5' : undefined}
+      actions={
+        logos.data && (
+          <span className="type-label text-muted">
+            {logos.data.length}/{LOGO_SOFT_CAP}
+          </span>
+        )
+      }
+    >
+      {!logos.data ? (
+        logos.isError ? (
+          <ErrorState title="We couldn't load your logos." onRetry={() => logos.refetch()} retrying={logos.isFetching} />
+        ) : (
+          <LoadingState />
+        )
+      ) : logos.data.length === 0 ? (
+        <p className="mb-4 text-sm text-body">
           No logos yet. Upload one or extract one from your website during onboarding.
         </p>
       ) : (
         <ul className="mb-4 space-y-3">
           {logos.data.map((logo) => (
-            <li key={logo.id} className="flex items-center gap-3 rounded-xl border border-zinc-100 bg-zinc-50/50 p-3">
-              <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-zinc-200 bg-white">
+            <li key={logo.id} className="flex items-center gap-3 rounded-md border border-line p-3">
+              <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-sm border border-line bg-white">
                 {urls[logo.id] ? (
                   <img src={urls[logo.id]} alt={logo.variant_label || logo.filename} className="size-full object-contain" />
                 ) : (
-                  <ImageIcon className="size-4 text-zinc-300" />
+                  <ImageIcon className="size-4 text-muted" />
                 )}
               </div>
               <div className="min-w-0 flex-1">
                 <Input
                   defaultValue={logo.variant_label}
+                  aria-label={`Label for ${logo.filename}`}
                   placeholder="Logo / Light / Dark / Icon"
-                  className="h-7 px-2 text-xs"
+                  className="h-8 px-2"
                   onBlur={(e) => {
                     const value = e.target.value.trim()
                     if (value !== logo.variant_label) rename.mutate({ id: logo.id, variant_label: value })
@@ -111,27 +119,19 @@ export function BrandAssetsPanel({ compact }: { compact?: boolean }) {
                 />
                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                   <Badge>{logo.source === 'extracted' ? 'Extracted' : 'Uploaded'}</Badge>
-                  {logo.is_active && <Badge className="border-emerald-200 bg-emerald-50 text-emerald-700">Active</Badge>}
+                  {logo.is_active && <Badge tone="success">Active</Badge>}
                 </div>
               </div>
               <div className="flex shrink-0 flex-col items-end gap-1.5">
                 {!logo.is_active && (
-                  <button
-                    type="button"
-                    onClick={() => markActive.mutate({ id: logo.id })}
-                    className="text-xs font-medium text-brand-600 hover:underline"
-                  >
+                  <Button type="button" size="sm" variant="link" onClick={() => markActive.mutate({ id: logo.id })}>
                     Mark active
-                  </button>
+                  </Button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => handleDelete(logo)}
-                  className="flex items-center gap-1 text-xs font-medium text-red-600 hover:underline"
-                >
+                <Button type="button" size="sm" variant="link" className="text-danger" onClick={() => handleDelete(logo)}>
                   <Trash2 className="size-3" />
                   Delete
-                </button>
+                </Button>
               </div>
             </li>
           ))}
@@ -152,20 +152,37 @@ export function BrandAssetsPanel({ compact }: { compact?: boolean }) {
         size="sm"
         onClick={() => fileInputRef.current?.click()}
         loading={upload.isPending}
-        disabled={atCap}
+        disabled={atCap || !logos.data}
       >
         <Upload className="size-4" />
         Upload logo
       </Button>
       {atCap && !uploadError && (
-        <p className="mt-2 text-xs text-zinc-400">
+        <p className="mt-2 text-xs text-muted">
           You've reached the soft limit of {LOGO_SOFT_CAP}. Delete one to add another.
         </p>
       )}
-      {uploadError && <p className="mt-2 text-xs text-red-600">{uploadError}</p>}
-      {del.isError && <p className="mt-2 text-xs text-red-600">{del.error.message}</p>}
-      {rename.isError && <p className="mt-2 text-xs text-red-600">{rename.error.message}</p>}
-      {markActive.isError && <p className="mt-2 text-xs text-red-600">{markActive.error.message}</p>}
-    </div>
+      {[uploadError, del.error?.message, rename.error?.message, markActive.error?.message].map(
+        (message, i) =>
+          message && (
+            <Notice key={i} tone="danger" className="mt-3">
+              {message}
+            </Notice>
+          ),
+      )}
+      {logos.data && logos.isError && (
+        <Notice
+          tone="warning"
+          className="mt-3"
+          action={
+            <Button type="button" size="sm" variant="secondary" onClick={() => logos.refetch()} loading={logos.isFetching}>
+              Retry
+            </Button>
+          }
+        >
+          We couldn't refresh your logos.
+        </Notice>
+      )}
+    </Card>
   )
 }

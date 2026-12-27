@@ -1,9 +1,12 @@
 {
   "tasks": {
     "start": "deno run --env-file=.env.local --allow-net --allow-env main.ts",
+    "strategy": "deno run --env-file=.env.local --allow-net --allow-env strategy/main.ts",
     "stub": "deno run --allow-net --allow-env dev/openai-stub.ts",
     "smoke": "deno run --env-file=.env.local --allow-net --allow-env dev/smoke.ts",
-    "check": "deno check main.ts dev/openai-stub.ts dev/smoke.ts"
+    "gtm-smoke": "deno run --env-file=.env.local --allow-net --allow-env dev/gtm-smoke.ts",
+    "test": "deno test --allow-net --allow-env ../supabase/functions strategy",
+    "check": "deno check main.ts strategy/main.ts dev/openai-stub.ts dev/smoke.ts dev/gtm-smoke.ts"
   },
   "imports": {
     "postgres": "npm:postgres@3.4.5"

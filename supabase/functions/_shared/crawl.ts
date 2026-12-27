@@ -1,10 +1,12 @@
-// Budgeted, SSRF-guarded static-HTML crawler for extract-website.
-// Helpers are module-local on purpose — the *function* is the reuse unit.
+// Budgeted, SSRF-guarded static-HTML crawler, used by extract-website and worker/strategy.
+// Every request goes through pinnedFetch to an address vetted by validateTarget.
+import { EarlyCloseError, type Net, pinnedFetch, realNet, type VettedTarget } from './pinnedFetch.ts'
 
 const PER_PAGE_BYTES = 512 * 1024
 const TOTAL_BYTES = 2 * 1024 * 1024
 const PAGE_TIMEOUT_MS = 30_000 // some real sites (e.g. heavy SPAs behind Cloudflare) take 12-15s to first byte
 const OVERALL_BUDGET_MS = 60_000
+const DNS_TIMEOUT_MS = 10_000
 const MAX_REDIRECTS = 3
 const MAX_SUBPAGES = 5
 const MAX_TEXT_CHARS = 8_000
@@ -14,9 +16,12 @@ const USER_AGENT = "Mozilla/5.0 (compatible; gtmhero-bot/1.0; +onboarding profil
 /** 400 = bad/unsafe URL; 422 = reachable-but-unusable (wizard drops to manual path). */
 export class CrawlError extends Error {
   status: 400 | 422
-  constructor(message: string, status: 400 | 422) {
+  /** What went wrong underneath, safe to log: never an address or a hostname. */
+  reason: string
+  constructor(message: string, status: 400 | 422, reason = 'refused') {
     super(message)
     this.status = status
+    this.reason = reason
   }
 }
 
@@ -52,26 +57,40 @@ function isPrivateIpv4(ip: string): boolean {
   if (a === 169 && b === 254) return true // 169.254/16 (link-local / cloud metadata)
   if (a === 172 && b >= 16 && b <= 31) return true // 172.16/12
   if (a === 192 && b === 168) return true // 192.168/16
+  if (a === 192 && b === 0 && parts[2] === 0) return true // 192.0.0/24 (protocol assignments)
+  if (a === 198 && (b === 18 || b === 19)) return true // 198.18/15 (benchmarking)
   if (a >= 224) return true // multicast + reserved + broadcast
   return false
 }
 
 function isPrivateIpv6(ip: string): boolean {
-  const addr = ip.toLowerCase().replace(/^\[|\]$/g, '')
-  if (addr === '::' || addr === '::1') return true
-  const mapped = addr.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/)
-  if (mapped) return isPrivateIpv4(mapped[1])
-  const first = addr.split(':')[0]
-  if (first === '') return true // starts with '::' — reserved space, reject conservatively
+  const [first, second] = ip.toLowerCase().replace(/^\[|\]$/g, '').split(':')
   const n = parseInt(first, 16)
-  if (Number.isNaN(n)) return true
-  if (n >= 0xfc00 && n <= 0xfdff) return true // fc00::/7 unique-local
-  if (n >= 0xfe80 && n <= 0xfebf) return true // fe80::/10 link-local
+  // Only 2000::/3 is public. This rejects ::1, ::ffff:a.b.c.d, 64:ff9b::/96 (NAT64, which can carry a
+  // private IPv4 address), fc00::/7, fe80::/10 and multicast.
+  if (Number.isNaN(n) || n < 0x2000 || n > 0x3fff) return true
+  if (n === 0x2002) return true // 2002::/16 (6to4, embeds an IPv4 address)
+  if (n === 0x2001 && (!second || parseInt(second, 16) === 0)) return true // 2001::/32 (Teredo)
   return false
 }
 
-/** Parses and vets a URL; resolves DNS and rejects private/reserved targets. */
-export async function validateTarget(raw: string): Promise<URL> {
+async function lookUp(host: string, type: 'A' | 'AAAA', net: Net): Promise<string[]> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      net.resolve(host, type),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('DNS lookup timed out')), DNS_TIMEOUT_MS)
+      }),
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** Parses and vets a URL; resolves DNS and rejects private/reserved targets. The returned addresses
+ * are the only ones the request may go to: the name must not be looked up again. */
+export async function validateTarget(raw: string, net: Net = realNet): Promise<VettedTarget> {
   let url: URL
   try {
     url = new URL(raw)
@@ -87,7 +106,7 @@ export async function validateTarget(raw: string): Promise<URL> {
     throw new CrawlError('Websites on non-standard ports cannot be analyzed.', 400)
   }
 
-  const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase()
+  const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase().replace(/\.$/, '')
   if (
     !host ||
     host === 'localhost' ||
@@ -100,33 +119,27 @@ export async function validateTarget(raw: string): Promise<URL> {
 
   if (isIpv4(host)) {
     if (isPrivateIpv4(host)) throw new CrawlError('That address cannot be analyzed.', 400)
-    return url
+    return { url, addresses: [host] }
   }
   if (host.includes(':')) {
     if (isPrivateIpv6(host)) throw new CrawlError('That address cannot be analyzed.', 400)
-    return url
+    return { url, addresses: [host] }
   }
   if (!host.includes('.')) {
     throw new CrawlError('Enter a full website address like example.com.', 400)
   }
 
-  const addresses: string[] = []
-  let failures = 0
-  for (const type of ['A', 'AAAA'] as const) {
-    try {
-      addresses.push(...(await Deno.resolveDns(host, type)))
-    } catch {
-      failures++ // tolerate one missing family
-    }
-  }
-  if (failures === 2 || addresses.length === 0) {
-    throw new CrawlError('We could not find that website (DNS lookup failed).', 422)
+  // IPv4 first: it is the one family every host we run on can reach. One missing family is fine.
+  const [v4, v6] = await Promise.allSettled([lookUp(host, 'A', net), lookUp(host, 'AAAA', net)])
+  const addresses = [v4, v6].flatMap((r) => (r.status === 'fulfilled' ? r.value : []))
+  if (addresses.length === 0) {
+    throw new CrawlError('We could not find that website (DNS lookup failed).', 422, 'dns')
   }
   for (const address of addresses) {
     const isPrivate = address.includes(':') ? isPrivateIpv6(address) : isPrivateIpv4(address)
     if (isPrivate) throw new CrawlError('That address cannot be analyzed.', 400)
   }
-  return url
+  return { url, addresses }
 }
 
 // ---------------------------------------------------------------------------
@@ -139,64 +152,40 @@ interface ByteBudget {
 
 /** Fetches one page as HTML, following up to 3 redirects (each hop re-vetted). */
 async function fetchHtml(
-  startUrl: URL,
+  start: VettedTarget,
   budget: ByteBudget,
   deadline: number,
+  net: Net,
 ): Promise<{ html: string; finalUrl: URL }> {
-  let url = startUrl
+  let target = start
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     const timeLeft = deadline - Date.now()
     if (timeLeft <= 0) throw new Error('Crawl time budget exhausted')
     if (budget.remaining <= 0) throw new Error('Crawl byte budget exhausted')
 
-    const res = await fetch(url, {
-      redirect: 'manual',
-      signal: AbortSignal.timeout(Math.min(PAGE_TIMEOUT_MS, timeLeft)),
-      headers: { 'User-Agent': USER_AGENT, Accept: 'text/html' },
-    })
+    const isHtml = (headers: Headers) => /text\/html|application\/xhtml/.test(headers.get('content-type') ?? '')
+    const res = await pinnedFetch(
+      target,
+      {
+        headers: { 'User-Agent': USER_AGENT, Accept: 'text/html' },
+        timeoutMs: Math.min(PAGE_TIMEOUT_MS, timeLeft),
+        maxBytes: Math.min(PER_PAGE_BYTES, budget.remaining), // past budget: keep what we have
+        wantBody: (status, headers) => status >= 200 && status < 300 && isHtml(headers),
+      },
+      net,
+    )
 
     if (res.status >= 300 && res.status < 400) {
       const location = res.headers.get('location')
-      await res.body?.cancel()
-      if (!location) throw new Error(`Redirect without a Location header from ${url.href}`)
-      url = await validateTarget(new URL(location, url).href)
+      if (!location) throw new Error('Redirect without a Location header')
+      target = await validateTarget(new URL(location, target.url).href, net)
       continue
     }
-    if (!res.ok) {
-      await res.body?.cancel()
-      throw new Error(`HTTP ${res.status} from ${url.href}`)
-    }
-    const contentType = res.headers.get('content-type') ?? ''
-    if (!contentType.includes('text/html') && !contentType.includes('application/xhtml')) {
-      await res.body?.cancel()
-      throw new Error(`Not an HTML page (${contentType || 'unknown content type'})`)
-    }
+    if (res.status >= 400) throw new Error(`HTTP ${res.status}`)
+    if (!isHtml(res.headers)) throw new Error('Not an HTML page')
 
-    const cap = Math.min(PER_PAGE_BYTES, budget.remaining)
-    const chunks: Uint8Array[] = []
-    let received = 0
-    const reader = res.body?.getReader()
-    if (reader) {
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        chunks.push(value)
-        received += value.byteLength
-        if (received >= cap) {
-          await reader.cancel() // past budget — keep what we have, stop reading
-          break
-        }
-      }
-    }
-    budget.remaining -= received
-
-    const bytes = new Uint8Array(received)
-    let offset = 0
-    for (const chunk of chunks) {
-      bytes.set(chunk, offset)
-      offset += chunk.byteLength
-    }
-    return { html: new TextDecoder('utf-8', { fatal: false }).decode(bytes), finalUrl: url }
+    budget.remaining -= res.body.length
+    return { html: new TextDecoder('utf-8', { fatal: false }).decode(res.body), finalUrl: target.url }
   }
   throw new Error('Too many redirects')
 }
@@ -378,23 +367,31 @@ function extractSocialLinks(html: string): string[] {
  * byte/time budget. Throws CrawlError(400) for unsafe/invalid URLs and
  * CrawlError(422) when no meaningful text could be extracted.
  */
-export async function crawlSite(inputUrl: string): Promise<CrawlResult> {
+export async function crawlSite(
+  inputUrl: string,
+  { budgetMs = OVERALL_BUDGET_MS, net = realNet }: { budgetMs?: number; net?: Net } = {},
+): Promise<CrawlResult> {
   let raw = inputUrl.trim()
   if (!raw) throw new CrawlError('url is required', 400)
   if (!/^https?:\/\//i.test(raw)) raw = `https://${raw}`
 
-  const home = await validateTarget(raw)
-  const deadline = Date.now() + OVERALL_BUDGET_MS
+  const deadline = Date.now() + budgetMs
+  const home = await validateTarget(raw, net)
   const budget: ByteBudget = { remaining: TOTAL_BYTES }
 
   let homepage: { html: string; finalUrl: URL }
   try {
-    homepage = await fetchHtml(home, budget, deadline)
+    homepage = await fetchHtml(home, budget, deadline, net).catch((err) => {
+      // One more try when the connection itself broke. An HTTP answer we cannot use stays an answer.
+      if (err instanceof CrawlError || !(err instanceof Deno.errors.ConnectionReset || err instanceof EarlyCloseError)) throw err
+      return fetchHtml(home, budget, deadline, net)
+    })
   } catch (err) {
     if (err instanceof CrawlError) throw err
     throw new CrawlError(
       'We could not read that website. Check the address, or fill in your profile manually.',
       422,
+      err instanceof Error ? (/^(HTTP \d{3}|Timed out|Not an HTML page|Too many redirects)$/.test(err.message) ? err.message : err.name) : 'unknown',
     )
   }
 
@@ -407,8 +404,8 @@ export async function crawlSite(inputUrl: string): Promise<CrawlResult> {
   const links = pickImportantLinks(homepage.html, homepage.finalUrl)
   const results = await Promise.allSettled(
     links.map(async (link) => {
-      const target = await validateTarget(link.href) // re-vet every discovered link
-      const page = await fetchHtml(target, budget, deadline)
+      const target = await validateTarget(link.href, net) // re-vet every discovered link
+      const page = await fetchHtml(target, budget, deadline, net)
       const { title, text } = htmlToText(page.html)
       return { url: page.finalUrl.href, title, text, html: page.html }
     }),
@@ -422,6 +419,7 @@ export async function crawlSite(inputUrl: string): Promise<CrawlResult> {
     throw new CrawlError(
       'We could not extract meaningful text from that website (it may require JavaScript). Fill in your profile manually instead.',
       422,
+      'no text',
     )
   }
 

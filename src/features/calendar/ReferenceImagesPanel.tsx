@@ -3,7 +3,10 @@ import { ImagePlus, RefreshCw, Trash2, Upload, X } from 'lucide-react'
 import { signedUrl } from '@/lib/api'
 import type { AssetRequest, CalendarItem, ItemGeneration, ItemReferenceImage } from '@/lib/types'
 import { Button } from '@/components/ui/button'
+import { buttonClass } from '@/components/ui/button-styles'
 import { Input } from '@/components/ui/field'
+import { Notice } from '@/components/ui/notice'
+import { ErrorState, LoadingState } from '@/components/ui/states'
 import { Tooltip } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import {
@@ -19,6 +22,9 @@ import { ACCEPTED_REFERENCE_MIME_TYPES } from './referenceImageValidation'
 
 const ACCEPT = ACCEPTED_REFERENCE_MIME_TYPES.join(',')
 const CAP_TOOLTIP = `Limit of ${MAX_ITEM_REFERENCES} reference images per post. Remove one to add another.`
+
+const iconButton =
+  'flex size-7 items-center justify-center rounded-full disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:size-11'
 
 /** Hidden file input + trigger. Resets its value so picking the same file twice still fires. */
 function FilePicker({
@@ -53,7 +59,7 @@ function FilePicker({
         aria-label={ariaLabel}
         disabled={disabled}
         onClick={() => ref.current?.click()}
-        className={cn('rounded p-1 disabled:cursor-not-allowed disabled:opacity-40', className)}
+        className={cn(iconButton, className)}
       >
         {children}
       </button>
@@ -145,117 +151,135 @@ export function ReferenceImagesPanel({
   const error = upload.error ?? replace.error ?? remove.error ?? setDismissed.error
 
   return (
-    <div className="mt-3 rounded-xl border border-zinc-200 bg-white p-3">
-      <h4 className="mb-2 text-xs font-semibold text-zinc-600">
-        Reference images <span className="font-normal text-zinc-400">(optional)</span>
+    <div className="rounded-md border border-line p-3">
+      <h4 className="mb-2 text-sm font-medium">
+        Reference images <span className="font-normal text-muted">Optional</span>
       </h4>
 
-      <div className="flex flex-wrap items-center gap-2">
-        {uploads.map((u) => (
-          <SatisfiedChip
-            key={u.id}
-            upload={u}
-            url={urls[u.id]}
-            busy={busy}
-            onReplace={(file) => {
-              resetMutations()
-              replace.mutate({ ref: u, file })
-            }}
-            onRemove={() => {
-              resetMutations()
-              remove.mutate(u)
-            }}
+      {!refs.data ? (
+        // Uploads stay unavailable: we cannot tell which requests are already filled.
+        refs.isError ? (
+          <ErrorState
+            title="We couldn't load your reference images."
+            onRetry={() => refs.refetch()}
+            retrying={refs.isFetching}
           />
-        ))}
-
-        {open.map((r) => (
-          <span
-            key={r.id}
-            className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 py-1 pr-1 pl-3 text-xs text-amber-800"
-          >
-            <Tooltip label={r.detail ? `${r.label}: ${r.detail}` : r.label}>
-              <span className="flex flex-col leading-tight">
-                <span className="font-medium">Needs: {r.label}</span>
-                {r.detail && <span className="text-[10px] text-amber-700/70">{r.detail}</span>}
-              </span>
-            </Tooltip>
-            {atCap ? (
-              <Tooltip label={CAP_TOOLTIP}>
-                <button type="button" disabled aria-label="Upload image" className="rounded p-1 opacity-40">
-                  <Upload className="size-3.5" />
-                </button>
-              </Tooltip>
-            ) : (
-              <FilePicker
-                ariaLabel="Upload image"
-                disabled={busy}
-                onFile={(file) => uploadForRequest(r, file)}
-                className="hover:bg-amber-100"
-              >
-                <Upload className="size-3.5" />
-              </FilePicker>
-            )}
-            <button
-              type="button"
-              aria-label="Dismiss request"
-              disabled={busy}
-              onClick={() => {
+        ) : (
+          <LoadingState />
+        )
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          {uploads.map((u) => (
+            <SatisfiedChip
+              key={u.id}
+              upload={u}
+              url={urls[u.id]}
+              busy={busy}
+              onReplace={(file) => {
                 resetMutations()
-                setDismissed.mutate({ generation: wireframe!, requestId: r.id, dismissed: true })
+                replace.mutate({ ref: u, file })
               }}
-              className="rounded p-1 hover:bg-amber-100 disabled:opacity-40"
-            >
-              <X className="size-3.5" />
-            </button>
-          </span>
-        ))}
+              onRemove={() => {
+                resetMutations()
+                remove.mutate(u)
+              }}
+            />
+          ))}
 
-        {canAdd &&
-          (adding ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-zinc-300 py-0.5 pr-1 pl-2">
-              <Input
-                autoFocus
-                value={addLabel}
-                maxLength={60}
-                onChange={(e) => setAddLabel(e.target.value)}
-                placeholder="What is it? e.g. Product photo"
-                className="h-7 w-52 border-0 px-1 text-xs focus:outline-none"
-              />
-              <FilePickerButton disabled={busy} onFile={uploadUserAdded} />
+          {open.map((r) => (
+            <span
+              key={r.id}
+              className="inline-flex items-center gap-1 rounded-full max-w-full border border-warn/40 bg-warn-bg py-1 pr-1 pl-3 text-xs text-warn"
+            >
+              <Tooltip label={r.detail ? `${r.label}: ${r.detail}` : r.label}>
+                <span className="flex flex-col leading-tight">
+                  <span className="font-medium">Needs: {r.label}</span>
+                  {r.detail && <span className="text-xs">{r.detail}</span>}
+                </span>
+              </Tooltip>
+              {atCap ? (
+                <Tooltip label={CAP_TOOLTIP}>
+                  <button type="button" disabled aria-label="Upload image" className={iconButton}>
+                    <Upload className="size-3.5" />
+                  </button>
+                </Tooltip>
+              ) : (
+                <FilePicker
+                  ariaLabel="Upload image"
+                  disabled={busy}
+                  onFile={(file) => uploadForRequest(r, file)}
+                  className="hover:bg-white"
+                >
+                  <Upload className="size-3.5" />
+                </FilePicker>
+              )}
               <button
                 type="button"
-                aria-label="Cancel"
+                aria-label="Dismiss request"
+                disabled={busy}
                 onClick={() => {
-                  setAdding(false)
-                  setAddLabel('')
+                  resetMutations()
+                  setDismissed.mutate({ generation: wireframe!, requestId: r.id, dismissed: true })
                 }}
-                className="rounded p-1 text-zinc-400 hover:bg-zinc-100"
+                className={cn(iconButton, 'hover:bg-white')}
               >
                 <X className="size-3.5" />
               </button>
             </span>
-          ) : (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => setAdding(true)}
-              className="inline-flex items-center gap-1 rounded-full border border-dashed border-zinc-300 px-3 py-1 text-xs text-zinc-600 hover:bg-zinc-50 disabled:opacity-50"
-            >
-              <ImagePlus className="size-3.5" />
-              Add image
-            </button>
           ))}
-      </div>
 
-      {upload.isPending && <p className="mt-2 animate-pulse text-xs text-zinc-500">Uploading…</p>}
-      {error && <p className="mt-2 text-xs text-red-600">{error.message}</p>}
+          {canAdd &&
+            (adding ? (
+              <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-dashed border-control py-0.5 pr-1 pl-2">
+                <Input
+                  autoFocus
+                  aria-label="What is in this image?"
+                  value={addLabel}
+                  maxLength={60}
+                  onChange={(e) => setAddLabel(e.target.value)}
+                  placeholder="What is it? e.g. Product photo"
+                  className="h-8 w-52 min-w-0 border-0 px-1"
+                />
+                <FilePickerButton disabled={busy} onFile={uploadUserAdded} />
+                <button
+                  type="button"
+                  aria-label="Cancel"
+                  onClick={() => {
+                    setAdding(false)
+                    setAddLabel('')
+                  }}
+                  className={cn(iconButton, 'text-muted hover:bg-sunk')}
+                >
+                  <X className="size-3.5" />
+                </button>
+              </span>
+            ) : (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setAdding(true)}
+                className="inline-flex items-center gap-1 rounded-full border border-dashed border-control px-3 py-1 text-xs font-medium text-ink hover:bg-sunk disabled:opacity-50 pointer-coarse:min-h-11"
+              >
+                <ImagePlus className="size-3.5" />
+                Add image
+              </button>
+            ))}
+        </div>
+      )}
 
-      {dismissed.length > 0 && (
+      {upload.isPending && <p role="status" className="mt-2 text-xs text-body">Uploading…</p>}
+      {error && (
+        <Notice tone="danger" className="mt-2">
+          {error.message}
+        </Notice>
+      )}
+
+      {refs.data && dismissed.length > 0 && (
         <div className="mt-2">
           <button
             type="button"
             onClick={() => setShowDismissed((v) => !v)}
-            className="text-[11px] text-zinc-500 underline-offset-2 hover:underline"
+            className={buttonClass({ variant: 'link', size: 'sm' })}
           >
             {showDismissed ? 'Hide dismissed' : `Show dismissed (${dismissed.length})`}
           </button>
@@ -264,7 +288,7 @@ export function ReferenceImagesPanel({
               {dismissed.map((r) => (
                 <span
                   key={r.id}
-                  className="inline-flex items-center gap-2 rounded-full border border-zinc-200 bg-zinc-50 px-3 py-1 text-xs text-zinc-400"
+                  className="inline-flex items-center gap-2 rounded-full border border-line bg-canvas px-3 py-1 text-xs text-muted"
                 >
                   {r.label}
                   <button
@@ -274,7 +298,7 @@ export function ReferenceImagesPanel({
                       resetMutations()
                       setDismissed.mutate({ generation: wireframe!, requestId: r.id, dismissed: false })
                     }}
-                    className="font-medium text-zinc-600 hover:underline disabled:opacity-50"
+                    className={buttonClass({ variant: 'link', size: 'sm' })}
                   >
                     Restore
                   </button>
@@ -285,7 +309,7 @@ export function ReferenceImagesPanel({
         </div>
       )}
 
-      <p className="mt-2 text-[11px] text-zinc-400">
+      <p className="mt-2 text-xs text-muted">
         Uploaded images are sent to OpenAI with your key when the graphic is generated. Adding or
         removing one doesn't regenerate automatically.
       </p>
@@ -308,7 +332,7 @@ function FilePickerButton({ onFile, disabled }: { onFile: (file: File) => void; 
           if (file) onFile(file)
         }}
       />
-      <Button size="sm" variant="secondary" className="h-7" disabled={disabled} onClick={() => ref.current?.click()}>
+      <Button size="sm" variant="secondary" disabled={disabled} onClick={() => ref.current?.click()}>
         Choose file
       </Button>
     </>
@@ -329,19 +353,19 @@ function SatisfiedChip({
   onRemove: () => void
 }) {
   return (
-    <span className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 py-0.5 pr-1 pl-0.5 text-xs text-emerald-800">
+    <span className="inline-flex items-center gap-2 rounded-full max-w-full border border-ok/30 bg-ok-bg py-0.5 pr-1 pl-0.5 text-xs text-ok">
       {url ? (
         <img src={url} alt={upload.label} className="size-8 rounded-full object-cover" />
       ) : (
-        <span className="size-8 animate-pulse rounded-full bg-emerald-100" />
+        <span className="size-8 rounded-full bg-white" />
       )}
       <Tooltip label={upload.detail ? `${upload.label}: ${upload.detail}` : upload.label}>
         <span className="font-medium">
           {upload.label}
-          {upload.source === 'user_added' && <span className="ml-1 font-normal text-emerald-600/70">Added</span>}
+          {upload.source === 'user_added' && <span className="ml-1 font-normal">Added</span>}
         </span>
       </Tooltip>
-      <FilePicker ariaLabel="Replace image" disabled={busy} onFile={onReplace} className="hover:bg-emerald-100">
+      <FilePicker ariaLabel="Replace image" disabled={busy} onFile={onReplace} className="hover:bg-white">
         <RefreshCw className="size-3.5" />
       </FilePicker>
       <button
@@ -349,7 +373,7 @@ function SatisfiedChip({
         aria-label="Remove image"
         disabled={busy}
         onClick={onRemove}
-        className="rounded p-1 hover:bg-emerald-100 disabled:opacity-40"
+        className={cn(iconButton, 'hover:bg-white')}
       >
         <Trash2 className="size-3.5" />
       </button>
