@@ -45,7 +45,7 @@ export function PrivacyPage() {
             </tbody>
           </table>
           <p>
-            You do not need an account. Your strategy sits behind a private link. Anyone who has the link can view, change or delete it,
+            You need a free account to start one. Until you sign in, your website and goal stay in your browser. If you sign up by email, they are also saved with your account until your strategy starts. Your strategy sits behind a private link. Anyone who has the link can view, change or delete it,
             and the link stays in your own browser's history. We store only a scrambled form of it, so we cannot send it to you again.
           </p>
         </Part>

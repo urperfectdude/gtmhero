@@ -1,5 +1,5 @@
 // The public free strategy tool, served from the droplet next to the generation worker: one POST
-// endpoint, no account. It is its own process, so the owner's OpenAI key is never in the worker that
+// endpoint. Starting needs an account, the rest needs only the private link. It is its own process, so the owner's OpenAI key is never in the worker that
 // runs members' jobs. A visitor's private link holds a random
 // token; the database stores only its SHA-256, and every action needs it. The work is cut into short
 // stages that are claimed in Postgres and run in the background, while the page polls `get`. A refresh
@@ -8,7 +8,7 @@
 // Never log websites, answers, emails, tokens or raw AI errors. Error messages are fixed strings
 // (aiErrorResponse is not used here: it returns OpenAI's own text).
 import { corsHeaders, jsonResponse } from '../../supabase/functions/_shared/cors.ts'
-import { adminClient } from '../../supabase/functions/_shared/supabase.ts'
+import { adminClient, requireUser } from '../../supabase/functions/_shared/supabase.ts'
 import { chatJSON } from '../../supabase/functions/_shared/openai.ts'
 import { CrawlError, crawlSite } from '../../supabase/functions/_shared/crawl.ts'
 import { ownerKey } from './ownerKey.ts'
@@ -50,6 +50,7 @@ const EMAIL = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;.]{2,}$/
 
 const MESSAGES = {
   not_available: [404, 'This strategy is not available. The link may be wrong, expired or deleted.'],
+  signed_out: [401, 'Log in to get your strategy.'],
   not_configured: [503, 'The free strategy tool is not available right now.'],
   off: [503, 'The free strategy tool is not available right now.'],
   daily_cap: [429, "Today's free strategies are used up."],
@@ -318,6 +319,10 @@ async function handle(req: Request, body: Body): Promise<Response> {
     if (!ownerKey() || !secret) throw new Refusal('not_configured')
     if (body.company_fax) throw new Refusal('bad_request') // hidden trap field, only bots fill it in
     const { url, key } = website(body.website)
+    // The owner pays for every strategy, so starting one needs an account.
+    await requireUser(req, admin).catch(() => {
+      throw new Refusal('signed_out')
+    })
     const answer = await rpc<string>('gtm_start', {
       p_token_hash: tokenHash, p_website: url, p_site_key: key, p_visitor_hash: await hmacHex(secret, `visitor:${clientAddress(req)}`),
     })

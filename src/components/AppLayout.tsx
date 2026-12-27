@@ -7,7 +7,9 @@ import { Button } from '@/components/ui/button'
 import { Logo } from '@/components/ui/logo'
 import { ErrorState, LoadingState } from '@/components/ui/states'
 import { useCurrentContextVersionId } from '@/features/onboarding/queries'
+import { clearPending, pendingFor } from '@/features/strategy/pending'
 import { carriedStrategy } from '@/features/strategy/storage'
+import { STRATEGY_OPEN } from '@/lib/links'
 import { cn } from '@/lib/utils'
 
 const navItems = [
@@ -24,8 +26,10 @@ export function AppLayout() {
   // let alone change, what they already have.
   const onboarded = typeof contextVersion.data === 'string'
   useEffect(() => {
-    if (onboarded) carriedStrategy.set(null)
-  }, [onboarded])
+    if (!onboarded) return
+    carriedStrategy.set(null)
+    if (!STRATEGY_OPEN && pendingFor(session)) void clearPending(session)
+  }, [onboarded, session])
 
   // isPending, not isLoading: offline, the query is paused, which is neither loading nor failed,
   // and the gate must not open on an unknown answer.
@@ -34,6 +38,8 @@ export function AppLayout() {
   if (!session) return <Navigate to="/welcome" replace />
   // A recovering user must set a new password before entering onboarding or the app shell.
   if (isPasswordRecovery) return <Navigate to="/reset-password" replace />
+  // They entered a website before signing in: their strategy comes first.
+  if (STRATEGY_OPEN && pendingFor(session)) return <Navigate to="/start" replace />
   // A failed refresh keeps the last confirmed answer. Only an unknown answer blocks.
   if (contextVersion.data === undefined) {
     return (

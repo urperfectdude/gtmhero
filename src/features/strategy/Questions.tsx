@@ -6,17 +6,13 @@ import { Choice } from '@/components/ui/choice'
 import { FieldGroup, Input, Textarea } from '@/components/ui/field'
 import { Notice } from '@/components/ui/notice'
 import { LoadingState } from '@/components/ui/states'
-import { normalizeUrl } from '@/lib/utils'
+import { hostOf, normalizeUrl } from '@/lib/utils'
 import { strategyErrorCode, strategyErrorText, useStrategyAction } from './queries'
 import { CapReached } from './CapReached'
 import { answersKey } from './storage'
 import {
-  CUSTOMER_COUNTS,
   DESCRIPTION_MAX,
   GOALS,
-  MONTHLY_BUDGETS,
-  TRIED_MAX,
-  WEEKLY_HOURS,
   type StrategyAnswers,
   type StrategyView,
 } from './types'
@@ -51,19 +47,7 @@ function Options<T extends string>({
   )
 }
 
-function Question({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
-  return (
-    <div className="grid gap-x-6 gap-y-3 border-t border-line pt-6 md:grid-cols-[14rem_minmax(0,1fr)]">
-      <h2 className="type-h3 flex gap-3">
-        <span className="type-label pt-1.5 text-accent-ink">{n}</span>
-        {title}
-      </h2>
-      <div className="space-y-4">{children}</div>
-    </div>
-  )
-}
-
-/** Four questions while the site is read, and the way out when it cannot be read. */
+/** The one question, for a strategy opened before it was answered, and the way out when a site cannot be read. */
 export function Questions({ token, view, goal }: { token: string; view: StrategyView; goal?: StrategyAnswers['goal'] }) {
   const draftKey = answersKey(token)
   const [draft, setDraft] = useState<Draft>(() => {
@@ -149,13 +133,13 @@ export function Questions({ token, view, goal }: { token: string; view: Strategy
       <form onSubmit={submit} className="space-y-8">
         <div>
           <h1 className="type-h1 text-balance">
-            {answered ? 'Tell us about your business.' : 'Four quick questions while we read your site.'}
+            {answered ? 'Tell us about your business.' : 'What do you want to achieve?'}
           </h1>
           <div className="mt-3 min-h-6 text-sm">
             {view.site_state === 'pending' && <LoadingState label={`Reading ${hostOf(view.website)}`} className="justify-start py-0" />}
             {view.site_state === 'ok' && (
               <p role="status" className="text-body">
-                We have read {hostOf(view.website)}. Your answers cover what a website cannot tell us.
+                We have read {hostOf(view.website)}. Your goal tells us what to aim for.
               </p>
             )}
           </div>
@@ -194,27 +178,7 @@ export function Questions({ token, view, goal }: { token: string; view: Strategy
         )}
 
         {!answered && (
-          <>
-            <Question n={1} title="What matters most in the next 90 days?">
-              <Options label="What matters most" options={GOALS} value={draft.goal} onChange={(goal) => set({ goal })} />
-            </Question>
-            <Question n={2} title="How many paying customers do you have today?">
-              <Options label="Paying customers" options={CUSTOMER_COUNTS} value={draft.customers} onChange={(customers) => set({ customers })} />
-            </Question>
-            <Question n={3} title="How much time and money can you put in?">
-              <Options label="Time" options={WEEKLY_HOURS} value={draft.hours} onChange={(hours) => set({ hours })} />
-              <Options label="Money" options={MONTHLY_BUDGETS} value={draft.budget} onChange={(budget) => set({ budget })} />
-            </Question>
-            <Question n={4} title="What have you tried, and what happened?">
-              <Textarea
-                aria-label="What have you tried, and what happened? Optional"
-                maxLength={TRIED_MAX}
-                value={draft.tried ?? ''}
-                onChange={(e) => set({ tried: e.target.value })}
-                placeholder="Optional"
-              />
-            </Question>
-          </>
+          <Options label="What do you want to achieve?" options={GOALS} value={draft.goal} onChange={(goal) => set({ goal })} />
         )}
 
         <div className="border-t border-line pt-6">
@@ -237,12 +201,4 @@ export function Questions({ token, view, goal }: { token: string; view: Strategy
       </form>
     </Card>
   )
-}
-
-function hostOf(website: string) {
-  try {
-    return new URL(website).hostname.replace(/^www\./, '')
-  } catch {
-    return website
-  }
 }

@@ -11,6 +11,7 @@ import { ContextPage } from '@/pages/ContextPage'
 import { OnboardingPage } from '@/pages/OnboardingPage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { PrivacyPage } from '@/pages/PrivacyPage'
+import { StartPage } from '@/pages/StartPage'
 import { StrategyPage } from '@/pages/StrategyPage'
 import { StrategyStartPage } from '@/pages/StrategyStartPage'
 
@@ -30,6 +31,7 @@ export default function App() {
             <Route path="/reset-password" element={<ResetPasswordPage />} />
             {/* Public, signed in or out, and outside the onboarding gate. */}
             <Route path="/strategy" element={STRATEGY_OPEN ? <StrategyStartPage /> : <Navigate to="/welcome" replace />} />
+            <Route path="/start" element={<StartPage />} />
             <Route path="/strategy/:token" element={<StrategyPage />} />
             <Route path="/privacy" element={<PrivacyPage />} />
             <Route path="/onboarding" element={<OnboardingPage />} />

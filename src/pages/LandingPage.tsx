@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, Navigate, useNavigate } from 'react-router-dom'
+import { Link, Navigate } from 'react-router-dom'
 import { ArrowRight, Check, Plus } from 'lucide-react'
 import { useAuth } from '@/auth/AuthProvider'
 import { Button } from '@/components/ui/button'
@@ -10,7 +10,7 @@ import { ReviewNote } from '@/features/landing/Samples'
 import { Showcase } from '@/features/landing/Showcase'
 import { StartForm } from '@/features/strategy/StartForm'
 import { lastStrategy } from '@/features/strategy/storage'
-import { STRATEGY_OPEN } from '@/lib/links'
+import { START_LABEL, STRATEGY_OPEN } from '@/lib/links'
 import { cn, delay, goToSection } from '@/lib/utils'
 
 const NAV = [
@@ -22,11 +22,11 @@ const NAV = [
 
 const STEPS = STRATEGY_OPEN ? [
   { title: 'Enter your website.', body: 'gtmhero reads it and learns what you sell and who you serve.' },
-  { title: 'Get your strategy.', body: 'Answer a few quick questions and get a 90-day plan, with your first week laid out task by task.' },
-  { title: 'Create your content.', body: 'Create an account to plan the month and make the graphics in the same place.' },
+  { title: 'Get your strategy.', body: 'Tell us your goal, create a free account and get a 90-day plan, with your first week laid out task by task.' },
+  { title: 'Create your content.', body: 'Plan the month and make the graphics in the same place.' },
 ] : [
-  { title: 'Create your account.', body: 'Add your OpenAI key and your website. gtmhero drafts what it knows about your business.' },
-  { title: 'Plan your month.', body: 'Set a goal and how often you want to post, and get a month of ideas.' },
+  { title: 'Enter your website.', body: 'Pick a goal, create a free account and add your OpenAI key. gtmhero works out what you sell and who you serve.' },
+  { title: 'Plan your month.', body: 'Choose how often you want to post, and get a month of ideas.' },
   { title: 'Make your posts.', body: 'Approve a wireframe, get the finished graphic and download it.' },
 ]
 
@@ -39,7 +39,7 @@ const QUESTIONS: { q: string; a: React.ReactNode }[] = [
   },
   {
     q: 'Is the free strategy really free?',
-    a: 'Yes. You do not need an account, a card or an API key. We limit how many we write each day.',
+    a: 'Yes. You need a free account, but no card and no API key. We limit how many we write each day.',
   },
   {
     q: 'What do I need for the content tool?',
@@ -74,7 +74,6 @@ const QUESTIONS: { q: string; a: React.ReactNode }[] = [
 /** Questions about the free strategy, shown only while it is offered. */
 const STRATEGY_QUESTIONS = ['Is the free strategy really free?', 'What do you do with my website and answers?']
 const SHOWN_QUESTIONS = STRATEGY_OPEN ? QUESTIONS : QUESTIONS.filter(({ q }) => !STRATEGY_QUESTIONS.includes(q))
-const START_LABEL = STRATEGY_OPEN ? 'Get my free GTM strategy' : 'Create your account'
 
 const START_FORM = 'start-form'
 const SECTION = 'mx-auto max-w-6xl px-4 py-20 lg:py-28'
@@ -111,11 +110,9 @@ function Reveal({ children, wait = 0 }: { children: React.ReactNode; wait?: numb
 
 export function LandingPage() {
   const { session } = useAuth()
-  const navigate = useNavigate()
   const [previous] = useState(() => lastStrategy.get())
 
   function goToStart() {
-    if (!STRATEGY_OPEN) return navigate('/login', { state: { mode: 'signup' } })
     const form = document.getElementById(START_FORM)
     form?.scrollIntoView({ block: 'center' })
     form?.querySelector('input')?.focus({ preventScroll: true })
@@ -160,16 +157,10 @@ export function LandingPage() {
           <p className="mx-auto mt-6 max-w-xl animate-rise text-base text-pretty text-body sm:text-lg" style={delay(160)}>
             {STRATEGY_OPEN
               ? 'Enter your website. Get your go-to-market strategy, a month of content and the graphics to go with it. Your strategy is free.'
-              : 'Plan a month of content around your goal, and turn every idea into a finished graphic. All in one place.'}
+              : 'Enter your website. gtmhero learns your business, plans a month of content around your goal and turns every idea into a finished graphic.'}
           </p>
           <div className="mx-auto mt-10 max-w-2xl animate-rise" style={delay(240)}>
-            {STRATEGY_OPEN ? (
-              <StartForm id={START_FORM} onBlocked={(blocked) => navigate('/strategy', { state: { blocked } })} />
-            ) : (
-              <Button type="button" size="lg" onClick={goToStart}>
-                {START_LABEL}
-              </Button>
-            )}
+            <StartForm id={START_FORM} />
           </div>
           <p className="mt-6 flex animate-rise flex-wrap items-center justify-center gap-x-2 text-sm text-body" style={delay(320)}>
             Rather have experts run it? <BookCallLink variant="link" size="md" />

@@ -45,12 +45,15 @@ export interface CarriedStrategy {
 
 export function OnboardingWizard({
   email,
+  website,
   strategy,
   notice,
   onStartWithout,
   onDone,
 }: {
   email: string
+  /** Entered on the public page. Skips Basics, and is read as soon as there is a key. */
+  website?: string
   strategy?: CarriedStrategy
   /** Shown above the first step, for example when a carried strategy has expired. */
   notice?: string
@@ -58,10 +61,10 @@ export function OnboardingWizard({
   onDone: () => void
 }) {
   const steps = strategy ? STRATEGY_STEPS : ALL_STEPS
-  const [step, setStep] = useState<Step>('basics')
+  const [step, setStep] = useState<Step>(website && !strategy ? 'key' : 'basics')
   // Website and CSV opened from Review go back to Review.
   const [fromReview, setFromReview] = useState(false)
-  const [form, setForm] = useState<ContextContent>(() => strategy?.content ?? { ...EMPTY_CONTEXT })
+  const [form, setForm] = useState<ContextContent>(() => strategy?.content ?? { ...EMPTY_CONTEXT, ...(website ? { website_url: website } : {}) })
   const [assumed, setAssumed] = useState<Set<TextContextKey>>(() => strategy?.assumed ?? new Set())
   const [urlError, setUrlError] = useState<string | null>(null)
   const [extractError, setExtractError] = useState<string | null>(null)
@@ -149,6 +152,7 @@ export function OnboardingWizard({
   function continueFromKeyStep() {
     if (strategy) goTo('review')
     else goTo(websiteUrl ? 'website' : 'csv') // no website: nothing to analyze
+    if (!strategy && website && websiteUrl && !hasDraft && !analyzing) startAnalyze()
   }
 
   function applyDraft(data: ExtractResponse) {

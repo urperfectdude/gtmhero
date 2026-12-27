@@ -47,3 +47,12 @@ export function goToSection(id: string) {
 
 /** Inline style that starts an entrance animation later. */
 export const delay = (ms: number) => ({ animationDelay: `${ms}ms` })
+
+/** The address people recognise: no protocol, www or path. */
+export function hostOf(website: string) {
+  try {
+    return new URL(website).hostname.replace(/^www\./, '')
+  } catch {
+    return website
+  }
+}

@@ -9,6 +9,7 @@ import { OpenAIKeyGateBanner } from '@/components/ui/openai-key-gate-banner'
 import { isNoOpenAIKeyError } from '@/lib/aiGate'
 import { Choice } from '@/components/ui/choice'
 import { Notice } from '@/components/ui/notice'
+import { monthGoal } from '@/features/strategy/storage'
 import { useGenerateCalendar } from './queries'
 
 const PLANNING_LABELS: Record<string, string> = {
@@ -52,7 +53,7 @@ export function MonthWizard({
 
   useEffect(() => {
     if (!open) return
-    setBrief(briefFromCalendar(calendar))
+    setBrief(briefFromCalendar(calendar) || monthGoal.get())
     setFrequency(calendar?.frequency ?? 3)
   }, [open, calendar?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -60,7 +61,12 @@ export function MonthWizard({
     e.preventDefault()
     generate.mutate(
       { goal: brief.trim(), frequency, themes: [], notes: '', planningInputs: {} },
-      { onSuccess: onClose },
+      {
+        onSuccess: () => {
+          monthGoal.set(null)
+          onClose()
+        },
+      },
     )
   }
 

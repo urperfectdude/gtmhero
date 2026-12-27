@@ -8,7 +8,10 @@ import { Dialog } from '@/components/ui/dialog'
 import { FieldGroup, Input } from '@/components/ui/field'
 import { GoogleIcon } from '@/components/ui/social-icons'
 import { Notice } from '@/components/ui/notice'
-import { carriedStrategy } from '@/features/strategy/storage'
+import { carriedStrategy, pendingStart } from '@/features/strategy/storage'
+import { GOALS } from '@/features/strategy/types'
+import { STRATEGY_OPEN } from '@/lib/links'
+import { hostOf } from '@/lib/utils'
 
 export function LoginPage() {
   const { session, isPasswordRecovery } = useAuth()
@@ -23,6 +26,7 @@ export function LoginPage() {
   const [googleBusy, setGoogleBusy] = useState(false)
   const [message, setMessage] = useState<{ kind: 'error' | 'info'; text: string } | null>(null)
   const [forgotOpen, setForgotOpen] = useState(false)
+  const [pending] = useState(() => pendingStart.get())
   const [fromStrategy] = useState(() => !!carriedStrategy.get())
 
   // Coming back from Google with the browser's Back button can restore this page mid-redirect.
@@ -32,7 +36,7 @@ export function LoginPage() {
     return () => window.removeEventListener('pageshow', reset)
   }, [])
 
-  if (session) return <Navigate to={isPasswordRecovery ? '/reset-password' : '/'} replace />
+  if (session) return <Navigate to={isPasswordRecovery ? '/reset-password' : pending ? '/start' : '/'} replace />
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
@@ -44,7 +48,11 @@ export function LoginPage() {
           email,
           password,
           // Back to this address, where the carried strategy is stored. Must be an allowed redirect URL.
-          options: { emailRedirectTo: window.location.origin + import.meta.env.BASE_URL },
+          // The website and goal also go with the account, in case the email is opened on another device.
+          options: {
+            emailRedirectTo: window.location.origin + import.meta.env.BASE_URL,
+            data: pending ? { gtm_start: { website: pending.website, goal: pending.goal, at: pending.at } } : undefined,
+          },
         })
         if (error) throw error
         setMessage({ kind: 'info', text: 'Check your inbox to confirm your email, then log in.' })
@@ -75,9 +83,23 @@ export function LoginPage() {
 
   return (
     <>
-      <AuthShell title={mode === 'login' ? 'Log in to gtmhero' : 'Create your account'}>
+      <AuthShell title={mode === 'login' ? 'Log in to gtmhero' : pending ? (STRATEGY_OPEN ? 'Create a free account to get your strategy' : 'Create a free account to continue') : 'Create your account'}>
         <form onSubmit={submit} className="space-y-4">
-          {fromStrategy && <Notice tone="info">Continuing from your GTM strategy.</Notice>}
+          {pending && (
+            <dl className="rounded-md bg-sunk px-4 py-3 text-sm">
+              <div className="flex gap-3">
+                <dt className="w-16 shrink-0 text-muted">Website</dt>
+                <dd className="min-w-0 break-all">{hostOf(pending.website)}</dd>
+              </div>
+              {pending.goal && (
+                <div className="mt-1 flex gap-3">
+                  <dt className="w-16 shrink-0 text-muted">Goal</dt>
+                  <dd>{GOALS.find((g) => g.id === pending.goal)!.label}</dd>
+                </div>
+              )}
+            </dl>
+          )}
+          {!pending && fromStrategy && <Notice tone="info">Continuing from your GTM strategy.</Notice>}
           <Button
             type="button"
             size="lg"

@@ -6,7 +6,9 @@ import { ErrorState, LoadingState } from '@/components/ui/states'
 import { useCurrentContextVersionId } from '@/features/onboarding/queries'
 import { OnboardingWizard } from '@/features/onboarding/OnboardingWizard'
 import { strategyErrorCode, useStrategy } from '@/features/strategy/queries'
-import { carriedStrategy } from '@/features/strategy/storage'
+import { clearPending, pendingFor } from '@/features/strategy/pending'
+import { carriedStrategy, monthGoal } from '@/features/strategy/storage'
+import { STRATEGY_OPEN } from '@/lib/links'
 import { toContext } from '@/features/strategy/toContext'
 
 /**
@@ -35,13 +37,29 @@ export function OnboardingPage() {
   // Deep-linking here with a completed context bounces back to the calendar.
   if (contextVersion.data !== null) return <Navigate to="/" replace />
 
-  return <Onboarding email={session.user.email ?? ''} onDone={() => navigate('/', { replace: true })} />
+  // Entered on the public page before signing in.
+  const pending = pendingFor(session)
+  if (pending && STRATEGY_OPEN) return <Navigate to="/start" replace />
+
+  return (
+    <Onboarding
+      email={session.user.email ?? ''}
+      website={pending?.website}
+      onDone={async () => {
+        if (pending) {
+          monthGoal.set(pending.goal)
+          await clearPending(session)
+        }
+        navigate('/', { replace: true })
+      }}
+    />
+  )
 }
 
 const EXPIRED = "Your strategy has expired or was deleted. Let's set up from scratch."
 
 /** The wizard, prefilled when the user came here from a free GTM strategy. */
-function Onboarding({ email, onDone }: { email: string; onDone: () => void }) {
+function Onboarding({ email, website, onDone }: { email: string; website?: string; onDone: () => void }) {
   const [token, setToken] = useState(() => carriedStrategy.get())
   const strategy = useStrategy(token)
   const view = strategy.data
@@ -72,6 +90,7 @@ function Onboarding({ email, onDone }: { email: string; onDone: () => void }) {
     <OnboardingWizard
       key={token && carried ? 'strategy' : 'scratch'}
       email={email}
+      website={website}
       strategy={token ? carried : undefined}
       notice={gone ? EXPIRED : undefined}
       onStartWithout={forget}

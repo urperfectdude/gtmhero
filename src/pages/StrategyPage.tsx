@@ -11,11 +11,14 @@ import { DeleteStrategy } from '@/features/strategy/DeleteStrategy'
 import { Progress } from '@/features/strategy/Progress'
 import { strategyErrorCode, strategyErrorText, useStrategy, useStrategyAction } from '@/features/strategy/queries'
 import { Questions } from '@/features/strategy/Questions'
-import type { StartState } from '@/features/strategy/StartForm'
 import { StrategyDocument } from '@/features/strategy/StrategyDocument'
 import { lastStrategy } from '@/features/strategy/storage'
-import type { StrategyView } from '@/features/strategy/types'
+import type { StrategyAnswers, StrategyView } from '@/features/strategy/types'
 import { cn } from '@/lib/utils'
+
+interface StartState {
+  goal?: StrategyAnswers['goal']
+}
 
 /** A strategy behind its private link: questions, progress, then the strategy. */
 export function StrategyPage() {

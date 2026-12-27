@@ -30,11 +30,12 @@ const newToken = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Ui
 const hash = async (t: string) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t))), (b) => b.toString(16).padStart(2, '0')).join('')
 
 let visitor = 0
+let jwt = ''
 // deno-lint-ignore no-explicit-any
 async function call(token: string, action: string, extra: Record<string, unknown> = {}, ip = `203.0.113.${(visitor % 250) + 1}`): Promise<{ status: number; body: any }> {
   const res = await fetch(STRATEGY, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-forwarded-for': `198.51.100.1, ${ip}` }, // the first entry is a fake
+    headers: { 'Content-Type': 'application/json', 'x-forwarded-for': `198.51.100.1, ${ip}`, ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}) }, // the first entry is a fake
     body: JSON.stringify({ action, token, ...extra }),
   })
   return { status: res.status, body: await res.json() }
@@ -93,6 +94,18 @@ try {
   await stub('/__delay', { chat_ms: 30 })
   await seedSite(SITE)
   await sql`update gtm_settings set enabled = true, daily_limit = 1000, visitor_limit = 2`
+
+  // ── Starting needs an account ──
+  const signedOut = await call(newToken(), 'start', { website: SITE })
+  jwt = ANON
+  const anonKey = await call(newToken(), 'start', { website: SITE })
+  check('account: starting signed out is refused', signedOut.body.code === 'signed_out' && anonKey.body.code === 'signed_out', [signedOut, anonKey])
+  const starter = { email: `gtm-smoke-${crypto.randomUUID()}@example.test`, password: crypto.randomUUID() }
+  const { data: made, error: notMade } = await admin.auth.admin.createUser({ ...starter, email_confirm: true })
+  if (notMade) throw notMade
+  users.push(made.user.id)
+  const { data: signedIn } = await createClient(URL_, ANON, { auth: { persistSession: false } }).auth.signInWithPassword(starter)
+  jwt = signedIn.session!.access_token
 
   // ── The whole run ──
   const { token, view } = await finished()

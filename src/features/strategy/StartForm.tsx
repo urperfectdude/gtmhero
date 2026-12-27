@@ -1,119 +1,96 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { ArrowRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Choice } from '@/components/ui/choice'
 import { FieldGroup, Input } from '@/components/ui/field'
-import { cn, normalizeUrl } from '@/lib/utils'
-import { callStrategy, strategyErrorCode, strategyErrorText } from './queries'
-import { lastStrategy, newToken } from './storage'
+import { START_LABEL } from '@/lib/links'
+import { cn, hostOf, normalizeUrl } from '@/lib/utils'
+import { newToken, pendingStart } from './storage'
 import { GOALS, type StrategyAnswers } from './types'
 
-/** Handed to /strategy when today's limit is reached, so the input is not lost. */
-export interface Blocked {
-  code: 'daily_cap' | 'visitor_cap'
-  website: string
-  resetsAt?: string
-  /** The server's sentence, which names the limit that is set now. */
-  message: string
-}
-export interface StartState {
-  goal?: StrategyAnswers['goal']
-}
-
-/** Website field and button, on the landing page and on /strategy. */
-export function StartForm({
-  id,
-  website: initial = '',
-  onBlocked,
-  className,
-}: {
-  /** Id of the form, so other buttons can bring people here. */
-  id?: string
-  website?: string
-  onBlocked: (blocked: Blocked) => void
-  className?: string
-}) {
+/** The website, then one question. Nothing is sent from here: /start signs people in first and
+ * carries on with what they entered. */
+export function StartForm({ id, className }: { id?: string; className?: string }) {
   const navigate = useNavigate()
-  const [website, setWebsite] = useState(initial)
-  const [goal, setGoal] = useState<StrategyAnswers['goal']>(null)
-  const [trap, setTrap] = useState('')
+  const [saved] = useState(() => pendingStart.get())
+  const [website, setWebsite] = useState(saved?.website ?? '')
+  const [url, setUrl] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  // Kept for a retry of the same site, so a lost reply can never lead to a second strategy.
-  const attempt = useRef<{ url: string; token: string } | null>(null)
+  const questionRef = useRef<HTMLHeadingElement>(null)
 
-  async function submit(e: React.FormEvent) {
+  useEffect(() => {
+    if (url) questionRef.current?.focus({ preventScroll: true })
+  }, [url])
+
+  function submit(e: React.FormEvent) {
     e.preventDefault()
-    if (busy) return
-    const url = normalizeUrl(website)
-    if (!url) {
-      setError('That does not look like a website. Try something like yourcompany.com.')
-      return
-    }
-    setError(null)
-    setBusy(true)
-    if (attempt.current?.url !== url) attempt.current = { url, token: newToken() }
-    const { token } = attempt.current!
-    const previous = lastStrategy.get()
-    lastStrategy.set(token)
-    try {
-      await callStrategy(token, 'start', { website: url, company_fax: trap })
-      navigate(`/strategy/${token}`, { state: { goal } satisfies StartState })
-    } catch (err) {
-      lastStrategy.set(previous)
-      setBusy(false)
-      const code = strategyErrorCode(err)
-      if (code === 'daily_cap' || code === 'visitor_cap') {
-        const resetsAt = (err as { details?: { resets_at?: string } }).details?.resets_at
-        onBlocked({ code, website: url, resetsAt, message: strategyErrorText(err) })
-      } else {
-        setError(strategyErrorText(err))
-      }
-    }
+    const normalized = normalizeUrl(website)
+    if (normalized) setUrl(normalized)
+    else setError('That does not look like a website. Try something like yourcompany.com.')
+  }
+
+  function choose(goal: StrategyAnswers['goal']) {
+    // The same site keeps its token, so going back and forth never starts a second strategy.
+    const token = saved?.website === url ? saved?.token : undefined
+    pendingStart.set({ website: url!, goal, token: token ?? newToken(), at: Date.now() })
+    navigate('/start')
   }
 
   return (
     <form id={id} onSubmit={submit} noValidate className={cn('text-left', className)}>
-      <div className="panel relative border border-control bg-white p-4 transition-[border-color,box-shadow] duration-300 focus-within:border-ink focus-within:shadow-[0_0_0_4px_var(--color-accent-100)] sm:p-5">
-        <FieldGroup label="Your website" error={error}>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <Input
-              type="text"
-              inputMode="url"
-              autoComplete="url"
-              autoCapitalize="none"
-              spellCheck={false}
-              maxLength={300}
-              value={website}
-              onChange={(e) => {
-                setWebsite(e.target.value)
-                setError(null)
-              }}
-              placeholder="yourcompany.com"
-              className="h-12 min-w-0 flex-1 sm:text-base"
-            />
-            <Button type="submit" size="lg" loading={busy} className="h-12 shrink-0">
-              Get my free GTM strategy
+      <div className="panel border border-control bg-white p-4 transition-[border-color,box-shadow] duration-300 focus-within:border-ink focus-within:shadow-[0_0_0_4px_var(--color-accent-100)] sm:p-5">
+        {url ? (
+          <div key="goal" className="animate-rise">
+            <p className="flex flex-wrap items-center gap-x-3 text-sm text-body">
+              <span className="min-w-0 break-all">{hostOf(url)}</span>
+              <Button type="button" variant="link" onClick={() => setUrl(null)}>
+                Change
+              </Button>
+            </p>
+            <h2 ref={questionRef} tabIndex={-1} className="type-h2 mt-2 outline-none">
+              What do you want to achieve?
+            </h2>
+            <div className="mt-4 grid gap-2 sm:grid-cols-2">
+              {GOALS.map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => choose(g.id)}
+                  className="group flex min-h-12 items-center justify-between gap-3 rounded-md border border-control px-4 py-2.5 text-left font-medium transition-[border-color,background-color,scale] duration-150 hover:border-ink hover:bg-accent-50 active:scale-[0.98]"
+                >
+                  {g.label}
+                  <ArrowRight className="nudge size-4 shrink-0 text-muted group-hover:text-ink" aria-hidden="true" />
+                </button>
+              ))}
+            </div>
+            <Button type="button" variant="link" className="mt-3" onClick={() => choose(null)}>
+              I'm not sure yet
             </Button>
           </div>
-        </FieldGroup>
-        {/* Bots fill in every field they find. People never see this one. */}
-        <div aria-hidden="true" className="absolute -left-[9999px] size-px overflow-hidden">
-          <label>
-            Company fax
-            <input type="text" name="company_fax" tabIndex={-1} autoComplete="off" value={trap} onChange={(e) => setTrap(e.target.value)} />
-          </label>
-        </div>
-      </div>
-      <div role="group" aria-label="What matters most right now?" className="mt-5 flex flex-wrap items-center justify-center gap-2">
-        <span aria-hidden="true" className="mr-1 text-sm text-body max-sm:mb-1 max-sm:w-full max-sm:text-center">
-          What matters most right now?
-        </span>
-        {GOALS.filter((g) => g.id !== 'keep_customers').map((g) => (
-          <Choice key={g.id} selected={goal === g.id} onClick={() => setGoal(goal === g.id ? null : g.id)}>
-            {g.label}
-          </Choice>
-        ))}
+        ) : (
+          <FieldGroup label="Your website" error={error}>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Input
+                type="text"
+                inputMode="url"
+                autoComplete="url"
+                autoCapitalize="none"
+                spellCheck={false}
+                maxLength={300}
+                value={website}
+                onChange={(e) => {
+                  setWebsite(e.target.value)
+                  setError(null)
+                }}
+                placeholder="yourcompany.com"
+                className="h-12 min-w-0 flex-1 sm:text-base"
+              />
+              <Button type="submit" size="lg" className="h-12 shrink-0">
+                {START_LABEL}
+              </Button>
+            </div>
+          </FieldGroup>
+        )}
       </div>
     </form>
   )

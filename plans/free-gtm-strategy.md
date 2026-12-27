@@ -442,6 +442,17 @@ backups for a time; emails already exchanged are deleted on request. This is a d
   one adds "This is the last check-in." or "If you do not reply to this one, it is the last." Then "Want help? Book a
   call: {link}", unsubscribe link, sender and postal address.
 
+## Start flow (changed by the user on 2026-12-27, overrides the four questions and "no account")
+
+1. The public form takes the website, then asks one question: the goal. Customers, time, budget and past attempts are no longer asked
+   and are sent as null, which the prompts already handle.
+2. Sign up or log in (`/start` sends signed-out people to `/login`). Website and goal are kept in localStorage (`pendingStart`, 7 days)
+   and, for email sign-ups, in the account's `user_metadata.gtm_start`, for a confirmation opened on another device.
+3. `/start` starts the strategy, answers with the goal and opens it. The service refuses `start` without a signed-in user
+   (`signed_out`); the private link still works for everything after that.
+4. Where `VITE_STRATEGY_URL` is not set, onboarding opens at the key step with the website filled in and reads it after the key. The
+   goal prefills the first month brief.
+
 ## Landing page
 
 **Positioning changed by the user on 2026-12-27: advertise gtmhero as SaaS, and sell the AI-enabled, outcome-based service as the
