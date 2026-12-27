@@ -120,7 +120,7 @@ export function CarouselPanel({ item }: { item: CalendarItem }) {
         <div className="mb-2 flex items-center justify-between">
           <h3 className="text-sm font-semibold text-zinc-700">
             Carousel slides{' '}
-            <span className="font-normal text-zinc-400">— text only, no image render</span>
+            <span className="font-normal text-zinc-400">(text only, no image render)</span>
           </h3>
           {slides.length === 0 && (
             <Button size="sm" loading={carouselMutation.isPending} onClick={() => carouselMutation.mutate({})}>

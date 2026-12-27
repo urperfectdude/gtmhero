@@ -4,6 +4,7 @@
 // remove_openai_key are called from.
 import { corsHeaders, errorResponse, jsonResponse } from '../_shared/cors.ts'
 import { adminClient, requireUser } from '../_shared/supabase.ts'
+import { OPENAI_API_BASE } from '../_shared/openai.ts'
 
 interface SaveBody {
   action?: 'save' | 'remove'
@@ -29,12 +30,12 @@ Deno.serve(async (req) => {
 
     let validateRes: Response
     try {
-      validateRes = await fetch('https://api.openai.com/v1/models', {
+      validateRes = await fetch(`${OPENAI_API_BASE}/models`, {
         headers: { Authorization: `Bearer ${apiKey}` },
       })
     } catch {
       return errorResponse(
-        "Couldn't verify this key right now — check your connection and try again.",
+        "Couldn't verify this key right now. Check your connection and try again.",
         502,
         'validation_failed',
       )
@@ -42,14 +43,14 @@ Deno.serve(async (req) => {
 
     if (validateRes.status === 401 || validateRes.status === 403) {
       return errorResponse(
-        "This key doesn't look valid — check for typos or an extra space.",
+        "This key doesn't look valid. Check for typos or an extra space.",
         422,
         'invalid_key',
       )
     }
     if (!validateRes.ok) {
       return errorResponse(
-        "Couldn't verify this key right now — check your connection and try again.",
+        "Couldn't verify this key right now. Check your connection and try again.",
         502,
         'validation_failed',
       )

@@ -13,6 +13,12 @@ import {
 } from '../_shared/context.ts'
 import { resolveOpenAIKey } from '../_shared/keys.ts'
 import { aiErrorResponse } from '../_shared/errors.ts'
+import {
+  DEFAULT_VISUAL_STYLE_ID,
+  getVisualStyle,
+  sanitizeStyleIds,
+  VISUAL_STYLES,
+} from '../_shared/visualStyles.ts'
 
 interface UpdateBody {
   content?: ContextContent
@@ -38,6 +44,37 @@ function stableStringify(value: unknown): string {
   return JSON.stringify(value)
 }
 
+/** Sets content.visual_styles to the sanitized list, or removes the key when it would be empty,
+ * so an old-shape context never gains a spurious empty key. Mutates and returns content. */
+function normalizeStyles(content: ContextContent): ContextContent {
+  const styles = sanitizeStyleIds(content.visual_styles)
+  if (styles.length) content.visual_styles = styles
+  else delete content.visual_styles
+  return content
+}
+
+/** Server guard for the distill path: AI learning may only ADD known catalog styles; it can never
+ * remove, reorder or otherwise rewrite the brand's selection. */
+function mergeDistilledStyles(current: ContextContent | null, proposed: ContextContent): ContextContent {
+  const currentIds = sanitizeStyleIds(current?.visual_styles)
+  const currentKnown = currentIds.filter((id) => getVisualStyle(id))
+  const added = sanitizeStyleIds(proposed.visual_styles).filter(
+    (id) => getVisualStyle(id) && !currentKnown.includes(id),
+  )
+  if (added.length === 0) {
+    if (current?.visual_styles !== undefined) proposed.visual_styles = current.visual_styles
+    else delete proposed.visual_styles
+    return proposed
+  }
+  const knownSet = new Set([...(currentKnown.length ? currentKnown : [DEFAULT_VISUAL_STYLE_ID]), ...added])
+  const unknownKept = currentIds.filter((id) => !getVisualStyle(id))
+  proposed.visual_styles = sanitizeStyleIds([
+    ...VISUAL_STYLES.filter((s) => knownSet.has(s.id)).map((s) => s.id),
+    ...unknownKept,
+  ])
+  return proposed
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
   const admin = adminClient()
@@ -58,15 +95,16 @@ Deno.serve(async (req) => {
       const apiKey = await resolveOpenAIKey(admin, user.id)
       const result = await chatJSON<{ content: ContextContent; change_summary: string }>(
         apiKey,
-        `You maintain the business context used to generate a brand's social media content. Fold the user's observed editing preferences into the context, mainly by refining "tone" and "dos_and_donts". Keep every other field intact unless an edit clearly contradicts it. Return JSON: {"content": {business_description, audience, tone, brand_colors, offerings, dos_and_donts, company_name, website_url, industry, competitors, social_links, usp, key_messaging, content_pillars, posting_frequency, historical_style_notes, historical_topics, historical_ctas, seasonality_notes, brand_colors_hex, logo_asset_id}, "change_summary": "<one short sentence on what you learned and changed>"}. Echo fields you are not changing verbatim; use "" for fields absent from the current context. Always echo brand_colors_hex and logo_asset_id verbatim from the current context — never invent or drop them.`,
+        `You maintain the business context used to generate a brand's social media content. Fold the user's observed editing preferences into the context, mainly by refining "tone" and "dos_and_donts". Keep every other field intact unless an edit clearly contradicts it. Return JSON: {"content": {business_description, audience, tone, brand_colors, offerings, dos_and_donts, company_name, website_url, industry, competitors, social_links, usp, key_messaging, content_pillars, posting_frequency, historical_style_notes, historical_topics, historical_ctas, seasonality_notes, brand_colors_hex, logo_asset_id, visual_styles}, "change_summary": "<one short sentence on what you learned and changed>"}. Echo fields you are not changing verbatim; use "" for fields absent from the current context. Always echo brand_colors_hex and logo_asset_id verbatim from the current context; never invent or drop them.
+visual_styles is a list of style ids. Echo it verbatim, except: if the edits show the user repeatedly (2 or more times) switching posts to a style id that is not in the list, you may ADD that id, and must then say so in change_summary (e.g. "Added Duotone photography to brand visual styles after repeated overrides"). Never remove a style. Valid ids: ${VISUAL_STYLES.map((s) => `${s.id} (${s.name})`).join(', ')}.`,
         `Current context:\n${contextToPrompt(current.content)}\n\n${digest}`,
       )
-      newContent = result.content
+      newContent = mergeDistilledStyles(current.content, result.content)
       changeSummary = result.change_summary
     } else {
       if (!body.content) return errorResponse('content is required')
       source = 'user_edit'
-      newContent = body.content
+      newContent = normalizeStyles(body.content)
       if (!current.content) {
         changeSummary = body.note || 'Initial business context.'
       } else if (stableStringify(current.content) === stableStringify(newContent)) {
@@ -78,7 +116,7 @@ Deno.serve(async (req) => {
           'Compare two versions of a business context and summarize what changed and (if inferable) why, in one short sentence. Return JSON: {"change_summary": "..."}.',
           `PREVIOUS:\n${contextToPrompt(current.content)}\n\nNEW:\n${contextToPrompt(newContent)}\n\nUser note (may be empty): ${body.note ?? ''}`,
         )
-        changeSummary = body.note ? `${body.note} — ${result.change_summary}` : result.change_summary
+        changeSummary = body.note ? `${body.note}: ${result.change_summary}` : result.change_summary
       }
     }
 

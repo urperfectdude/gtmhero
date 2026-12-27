@@ -19,7 +19,7 @@ import { useExtractWebsite, useSaveOnboardingContext, type ExtractResponse } fro
 
 // Text-valued ContextContent keys only — brand_colors_hex is a string[] and
 // is edited via ColorSwatches instead, never through this generic field list.
-type TextContextKey = Exclude<keyof ContextContent, 'brand_colors_hex'>
+type TextContextKey = Exclude<keyof ContextContent, 'brand_colors_hex' | 'visual_styles'>
 
 // Same field list/order as ContextPage, plus wizard-specific required flags.
 const REVIEW_FIELDS: {
@@ -46,7 +46,7 @@ const REVIEW_FIELDS: {
   { key: 'historical_ctas', label: 'Historical CTAs', hint: 'Usually filled by CSV import', multiline: true, required: false },
   { key: 'seasonality_notes', label: 'Seasonality notes', hint: 'Usually filled by CSV import', multiline: true, required: false },
   { key: 'competitors', label: 'Competitors', hint: 'Who else is your audience comparing you to?', multiline: true, required: false },
-  { key: 'social_links', label: 'Social media links', hint: 'One profile URL per line — used as context only for now', multiline: true, required: false },
+  { key: 'social_links', label: 'Social media links', hint: 'One profile URL per line, used as context only for now', multiline: true, required: false },
   { key: 'dos_and_donts', label: "Do's and don'ts", hint: 'Anything the AI must always or never do', multiline: true, required: false },
 ]
 
@@ -97,7 +97,7 @@ export function OnboardingWizard({ email, onDone }: { email: string; onDone: () 
     if (websiteUrl) {
       const normalized = normalizeUrl(websiteUrl)
       if (!normalized) {
-        setUrlError('That doesn’t look like a valid website address — try something like example.com.')
+        setUrlError('That doesn’t look like a valid website address. Try something like example.com.')
         return
       }
       setForm((f) => ({ ...f, website_url: normalized }))
@@ -211,7 +211,7 @@ export function OnboardingWizard({ email, onDone }: { email: string; onDone: () 
     if (websiteUrl) {
       url = normalizeUrl(websiteUrl)
       if (!url) {
-        setSaveError('The website URL doesn’t look valid — fix it or clear the field.')
+        setSaveError('The website URL doesn’t look valid. Fix it or clear the field.')
         return
       }
     }
@@ -305,7 +305,7 @@ export function OnboardingWizard({ email, onDone }: { email: string; onDone: () 
           {step === 2 && (
             <div className="space-y-4">
               <div className="rounded-xl bg-zinc-50 p-3 text-xs leading-relaxed text-zinc-600">
-                GTM Hero uses your own OpenAI account for every AI generation — usage is billed
+                GTM Hero uses your own OpenAI account for every AI generation. Usage is billed
                 directly to you. See{' '}
                 <a
                   href="https://platform.openai.com/usage"
@@ -396,7 +396,7 @@ export function OnboardingWizard({ email, onDone }: { email: string; onDone: () 
                   <p className="mt-1 text-xs">{extractError}</p>
                   <p className="mt-1 text-xs">
                     You can go back to fix the address and try again, or fill in your profile
-                    manually — nothing you typed is lost.
+                    manually. Nothing you typed is lost.
                   </p>
                 </div>
               )}
@@ -412,7 +412,7 @@ export function OnboardingWizard({ email, onDone }: { email: string; onDone: () 
                     </Button>
                   ) : (
                     <Button type="button" variant="secondary" onClick={skipAnalyze}>
-                      Skip — fill in manually
+                      Skip and fill in manually
                     </Button>
                   )}
                   <Button type="button" onClick={startAnalyze} loading={analyzing}>
@@ -442,7 +442,7 @@ export function OnboardingWizard({ email, onDone }: { email: string; onDone: () 
                   Back
                 </Button>
                 <Button type="button" variant="secondary" onClick={skipCsvStep}>
-                  Skip — I don't have one
+                  Skip, I don't have one
                 </Button>
               </div>
             </div>
@@ -453,15 +453,15 @@ export function OnboardingWizard({ email, onDone }: { email: string; onDone: () 
               {hasDraft && pagesCrawled && (
                 <div className="rounded-xl bg-emerald-50 p-3 text-xs leading-relaxed text-emerald-800">
                   AI drafted this profile from {pagesCrawled.length} page
-                  {pagesCrawled.length === 1 ? '' : 's'} on your website. Review and edit anything —
-                  nothing is saved until you finish.
+                  {pagesCrawled.length === 1 ? '' : 's'} on your website. Review and edit anything.
+                  Nothing is saved until you finish.
                 </div>
               )}
 
               {csvUpload && (
                 <div className="rounded-xl bg-emerald-50 p-3 text-xs leading-relaxed text-emerald-800">
                   AI drafted historical fields from {csvUpload.rowCount} rows in {csvUpload.filename}.
-                  Review and edit anything — nothing is saved until you finish.
+                  Review and edit anything. Nothing is saved until you finish.
                 </div>
               )}
 

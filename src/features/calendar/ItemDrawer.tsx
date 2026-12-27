@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { format } from 'date-fns'
-import { X } from 'lucide-react'
+import { ChevronDown, X } from 'lucide-react'
 import type { CalendarItem, ContentType, LifecycleStage, Priority } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { LifecycleBadge, StatusBadge } from '@/components/ui/badge'
@@ -81,6 +81,7 @@ export function ItemDrawer({
 
   const [draft, setDraft] = useState<Draft | null>(null)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const [detailsOpen, setDetailsOpen] = useState(false)
   const update = useUpdateItem(item?.calendar_id)
   const createItem = useCreateItem(createDefaults?.month ?? '')
   const deleteItem = useDeleteItem(item?.calendar_id)
@@ -177,6 +178,27 @@ export function ItemDrawer({
         </header>
 
         <div className="flex-1 space-y-5 overflow-y-auto p-5">
+          {/* Design first: style, wireframe, reference images and graphics are the main job here. */}
+          {!isCreate && item && (
+            <>
+              <GenerationPanel item={item} />
+              <button
+                type="button"
+                onClick={() => setDetailsOpen((open) => !open)}
+                aria-expanded={detailsOpen}
+                className="flex w-full items-center justify-between rounded-lg border border-zinc-200 px-3 py-2.5 text-left text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
+              >
+                <span>
+                  Post details{' '}
+                  <span className="font-normal text-zinc-400">(date, copy, caption, status)</span>
+                </span>
+                <ChevronDown className={`size-4 text-zinc-400 transition-transform ${detailsOpen ? 'rotate-180' : ''}`} />
+              </button>
+            </>
+          )}
+
+          {(isCreate || detailsOpen) && (
+          <>
           <div className="grid grid-cols-2 gap-3">
             <FieldGroup label="Date">
               <Input type="date" value={draft.date} onChange={(e) => setDraft({ ...draft, date: e.target.value })} />
@@ -194,7 +216,7 @@ export function ItemDrawer({
             />
           </FieldGroup>
 
-          <FieldGroup label="Headline" hint="Punchy on-image lead line — distinct from Title">
+          <FieldGroup label="Headline" hint="On-image copy, at most 8 words">
             <Input value={draft.headline} onChange={(e) => setDraft({ ...draft, headline: e.target.value })} />
           </FieldGroup>
 
@@ -241,12 +263,12 @@ export function ItemDrawer({
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            <FieldGroup label="CTA">
+            <FieldGroup label="CTA" hint="At most 5 words">
               <Input value={draft.cta} onChange={(e) => setDraft({ ...draft, cta: e.target.value })} />
             </FieldGroup>
             <FieldGroup
               label="Design instructions"
-              hint="Fonts, colors, layout notes — feeds into graphic generation"
+              hint="Fonts, colors, layout notes. Feeds into graphic generation"
             >
               <Textarea
                 value={draft.design_instructions}
@@ -345,10 +367,9 @@ export function ItemDrawer({
                 </div>
               </div>
 
-              <hr className="border-zinc-100" />
-
-              <GenerationPanel item={item!} />
             </>
+          )}
+          </>
           )}
         </div>
       </aside>

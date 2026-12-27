@@ -18,20 +18,20 @@
 // `DecompressionStream('deflate')` for zlib inflate (a standard Web API,
 // not a WASM import — no graph-resolution risk) plus hand-rolled PNG
 // chunk/scanline-unfiltering. Supports the common case — non-interlaced,
-// 8-bit-depth grayscale/RGB/RGBA/grayscale+alpha PNGs, which covers the
-// overwhelming majority of logo exports from design tools. Interlaced,
-// 16-bit, or palette (colorType 3) PNGs, and JPEG entirely, degrade to "not
+// 8-bit-depth grayscale/RGB/RGBA/grayscale+alpha/indexed-palette PNGs, which covers the
+// overwhelming majority of logo exports from design tools. Interlaced or
+// 16-bit PNGs, and JPEG entirely, degrade to "not
 // decodable" — the exact same best-effort code path already used for
 // WebP/ICO — rather than pulling in a second dependency for JPEG alone.
 import { validateTarget } from './crawl.ts'
 
 const PER_LOGO_BYTES = 3 * 1024 * 1024 // one candidate image's fetch cap
 const TOTAL_LOGO_BYTES = 6 * 1024 * 1024 // across every candidate tried this call
-export const LOGO_BUDGET_MS = 8_000 // wall-clock budget for this whole pass
+export const LOGO_BUDGET_MS = 20_000 // wall-clock budget for this whole pass
 const MAX_LOGO_CANDIDATES_TRIED = 4
-const LOGO_FETCH_TIMEOUT_MS = 5_000
+const LOGO_FETCH_TIMEOUT_MS = 15_000
 const MAX_LOGO_REDIRECTS = 3
-const USER_AGENT = 'gtmhero-bot/1.0 (+onboarding brand asset extraction)'
+const USER_AGENT = "Mozilla/5.0 (compatible; gtmhero-bot/1.0; +onboarding brand asset extraction)"
 
 const ALLOWED_LOGO_CONTENT_TYPES = [
   'image/png',
@@ -62,7 +62,7 @@ function parseSizes(sizes: string): number {
 
 function resolveUrl(href: string, pageUrl: string): string | null {
   try {
-    return new URL(href, pageUrl).href
+    return new URL(href.replace(/&amp;/gi, '&'), pageUrl).href
   } catch {
     return null
   }
@@ -160,6 +160,10 @@ export function rankLogoCandidates(pages: { url: string; html: string }[]): Logo
   const imgLogos = pages.flatMap((p) => findImgLogos(p.html, p.url))
   imgLogos.sort((a, b) => b.score - a.score)
 
+  // A logo <img> rendered in the site's own header/nav is the brand's actual displayed logo
+  // (usually the full wordmark); favicons/touch icons are often an old or cropped mark.
+  const headerLogos = imgLogos.filter((c) => c.score >= 2)
+
   const seen = new Set<string>()
   const ordered: LogoCandidate[] = []
   const addAll = (urls: string[], source: LogoSource) => {
@@ -169,6 +173,7 @@ export function rankLogoCandidates(pages: { url: string; html: string }[]): Logo
       ordered.push({ url, source })
     }
   }
+  addAll(headerLogos.map((c) => c.url), 'img_logo')
   addAll(linkIcons.map((c) => c.url), 'link_icon')
   addAll(ogImages, 'og_image')
   addAll(imgLogos.map((c) => c.url), 'img_logo')
@@ -231,16 +236,20 @@ async function fetchImage(
     let overCap = false
     const reader = res.body?.getReader()
     if (reader) {
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        chunks.push(value)
-        received += value.byteLength
-        if (received > cap) {
-          overCap = true
-          await reader.cancel()
-          break
+      try {
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) break
+          chunks.push(value)
+          received += value.byteLength
+          if (received > cap) {
+            overCap = true
+            await reader.cancel()
+            break
+          }
         }
+      } catch {
+        return null // body read timed out/aborted: skip to the next candidate, never throw
       }
     }
     if (overCap) return null // oversized — skip rather than return a truncated image
@@ -266,20 +275,25 @@ export async function discoverLogo(
   deadline: number,
 ): Promise<{ url: string; source: LogoSource; bytes: Uint8Array; mimeType: string } | null> {
   const candidates = rankLogoCandidates(pages).slice(0, MAX_LOGO_CANDIDATES_TRIED)
-  let remainingTotal = TOTAL_LOGO_BYTES
-
-  for (const candidate of candidates) {
-    if (Date.now() >= deadline || remainingTotal <= 0) break
-    let target: URL
-    try {
-      target = await validateTarget(candidate.url) // SSRF guard, re-vetted per candidate
-    } catch {
-      continue
+  if (candidates.length === 0) return null
+  // Fetched in parallel (slow sites can take 10s+ per image, which serially blows the budget);
+  // the byte budget is split evenly so the total cap still holds. Highest-ranked success wins.
+  const perCandidateBytes = Math.floor(TOTAL_LOGO_BYTES / candidates.length)
+  const results = await Promise.all(
+    candidates.map(async (candidate) => {
+      try {
+        const target = await validateTarget(candidate.url) // SSRF guard, re-vetted per candidate
+        return await fetchImage(target, perCandidateBytes, deadline)
+      } catch {
+        return null
+      }
+    }),
+  )
+  for (let i = 0; i < candidates.length; i++) {
+    const fetched = results[i]
+    if (fetched) {
+      return { url: fetched.finalUrl.href, source: candidates[i].source, bytes: fetched.bytes, mimeType: fetched.mimeType }
     }
-    const fetched = await fetchImage(target, remainingTotal, deadline)
-    if (!fetched) continue
-    remainingTotal -= fetched.bytes.byteLength
-    return { url: fetched.finalUrl.href, source: candidate.source, bytes: fetched.bytes, mimeType: fetched.mimeType }
   }
   return null
 }
@@ -360,8 +374,8 @@ export function extractCssColorCandidates(htmls: string[]): string[] {
 // ---------------------------------------------------------------------------
 // Minimal PNG decoder (no external dependency — see the module header
 // comment for why `imagescript` isn't used). Supports non-interlaced,
-// 8-bit-depth grayscale (0) / RGB (2) / grayscale+alpha (4) / RGBA (6).
-// Interlaced, 16-bit, or palette (3) PNGs return null (best-effort skip).
+// 8-bit-depth grayscale (0) / RGB (2) / palette (3) / grayscale+alpha (4) / RGBA (6).
+// Interlaced or 16-bit PNGs return null (best-effort skip).
 // ---------------------------------------------------------------------------
 
 const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10]
@@ -380,7 +394,7 @@ function readUint32BE(bytes: Uint8Array, offset: number): number {
  * `DecompressionStream('deflate')` expects the zlib-wrapped format PNG's
  * IDAT stream already is, so no manual header stripping is needed. */
 async function inflateZlib(data: Uint8Array): Promise<Uint8Array> {
-  const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate'))
+  const stream = new Blob([new Uint8Array(data)]).stream().pipeThrough(new DecompressionStream('deflate'))
   return new Uint8Array(await new Response(stream).arrayBuffer())
 }
 
@@ -405,6 +419,8 @@ async function decodePng(bytes: Uint8Array): Promise<DecodedPng | null> {
   let bitDepth = 0
   let colorType = -1
   let interlace = 0
+  let palette: Uint8Array | null = null // PLTE: RGB triplets (colorType 3)
+  let paletteAlpha: Uint8Array | null = null // tRNS: per-palette-entry alpha
   let offset = 8
   while (offset + 8 <= bytes.length) {
     const length = readUint32BE(bytes, offset)
@@ -416,6 +432,10 @@ async function decodePng(bytes: Uint8Array): Promise<DecodedPng | null> {
       bitDepth = data[8]
       colorType = data[9]
       interlace = data[12]
+    } else if (type === 'PLTE') {
+      palette = data
+    } else if (type === 'tRNS') {
+      paletteAlpha = data
     } else if (type === 'IDAT') {
       idatParts.push(data)
     } else if (type === 'IEND') {
@@ -432,7 +452,8 @@ async function decodePng(bytes: Uint8Array): Promise<DecodedPng | null> {
   else if (colorType === 2) channels = 3
   else if (colorType === 4) channels = 2
   else if (colorType === 6) channels = 4
-  else return null // palette (3) — not supported, best-effort skip
+  else if (colorType === 3 && palette) channels = 1 // 8-bit indexed, e.g. Next.js-optimized logos
+  else return null
   if (idatParts.length === 0) return null
 
   let totalLen = 0
@@ -495,6 +516,11 @@ async function decodePng(bytes: Uint8Array): Promise<DecodedPng | null> {
     height,
     getRGBA(x, y) {
       const idx = y * stride + x * channels
+      if (colorType === 3) {
+        const i = out[idx]
+        const alpha = paletteAlpha && i < paletteAlpha.length ? paletteAlpha[i] : 255
+        return [palette![i * 3] ?? 0, palette![i * 3 + 1] ?? 0, palette![i * 3 + 2] ?? 0, alpha]
+      }
       if (channels === 4) return [out[idx], out[idx + 1], out[idx + 2], out[idx + 3]]
       if (channels === 3) return [out[idx], out[idx + 1], out[idx + 2], 255]
       if (channels === 2) return [out[idx], out[idx], out[idx], out[idx + 1]]

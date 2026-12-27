@@ -90,7 +90,7 @@ export async function readFileText(file: Blob): Promise<{ text: string; encoding
       return {
         text,
         encodingNote:
-          "This file wasn't UTF-8 — we decoded it as Windows-1252, common for Excel exports. Check special characters below.",
+          "This file wasn't UTF-8, so we decoded it as Windows-1252, common for Excel exports. Check special characters below.",
       }
     } catch {
       throw new CsvImportError('encoding', "We couldn't read this file's encoding.")
@@ -345,7 +345,7 @@ export async function parseAndAggregate(
   if (file.size > MAX_FILE_BYTES) {
     throw new CsvImportError(
       'size',
-      'Files over 5 MB aren’t supported yet — try exporting a smaller date range.',
+      'Files over 5 MB aren’t supported yet. Try exporting a smaller date range.',
     )
   }
 
@@ -360,7 +360,7 @@ export async function parseAndAggregate(
   if (totalCount > MAX_ROWS) {
     throw new CsvImportError(
       'too-many-rows',
-      'This file has more than 20,000 rows — trim it to a smaller date range and try again.',
+      'This file has more than 20,000 rows. Trim it to a smaller date range and try again.',
     )
   }
   if (rows.length === 0) {

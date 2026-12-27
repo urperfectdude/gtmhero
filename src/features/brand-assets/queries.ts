@@ -92,7 +92,7 @@ export function useUploadBrandLogo() {
         .select('id', { count: 'exact', head: true })
       if (countError) throw countError
       if ((count ?? 0) >= LOGO_SOFT_CAP) {
-        throw new Error(`You've reached the soft limit of ${LOGO_SOFT_CAP} logo variants — delete one to add another.`)
+        throw new Error(`You've reached the soft limit of ${LOGO_SOFT_CAP} logo variants. Delete one to add another.`)
       }
 
       return persistBrandLogo(userId, file, file.name, file.type || 'application/octet-stream', 'user_upload')
@@ -144,7 +144,7 @@ export function useKeepExtractedLogo() {
         .select('id', { count: 'exact', head: true })
       if (countError) throw countError
       if ((count ?? 0) >= LOGO_SOFT_CAP) {
-        throw new Error(`You've reached the soft limit of ${LOGO_SOFT_CAP} logo variants — delete one to add another.`)
+        throw new Error(`You've reached the soft limit of ${LOGO_SOFT_CAP} logo variants. Delete one to add another.`)
       }
 
       const blob = await (await fetch(candidate.previewDataUrl)).blob()

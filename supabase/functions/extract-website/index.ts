@@ -20,7 +20,7 @@ const SYSTEM =
   `offerings lists primary products AND services. ` +
   `audience describes who the company serves. ` +
   `tone describes the brand voice in a short phrase. ` +
-  `brand_colors: if COLOR CANDIDATES are listed, write one short human-readable phrase describing them (e.g. "Deep violet (#4C1D95) and white, minimal") grounded in those exact hex values — do not invent colors outside that list; if none are listed, only mention colors clearly evident from the text, else "". ` +
+  `brand_colors: if COLOR CANDIDATES are listed, write one short human-readable phrase describing them (e.g. "Deep violet (#4C1D95) and white, minimal") grounded in those exact hex values; do not invent colors outside that list; if none are listed, only mention colors clearly evident from the text, else "". ` +
   `usp is the unique selling proposition in one sentence. ` +
   `key_messaging: 2-4 recurring taglines or phrases, comma-separated. ` +
   `content_pillars: 3-5 comma-separated topic pillars this brand should post about. ` +

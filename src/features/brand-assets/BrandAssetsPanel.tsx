@@ -57,7 +57,7 @@ export function BrandAssetsPanel({ compact }: { compact?: boolean }) {
       return
     }
     if (atCap) {
-      setUploadError(`You've reached the soft limit of ${LOGO_SOFT_CAP} logo variants — delete one to add another.`)
+      setUploadError(`You've reached the soft limit of ${LOGO_SOFT_CAP} logo variants. Delete one to add another.`)
       return
     }
     upload.mutate({ file }, { onError: (err) => setUploadError(err.message) })
@@ -86,7 +86,7 @@ export function BrandAssetsPanel({ compact }: { compact?: boolean }) {
         <p className="text-sm text-zinc-400">Loading…</p>
       ) : !logos.data?.length ? (
         <p className="mb-4 text-sm text-zinc-400">
-          No logos yet — upload one or extract one from your website during onboarding.
+          No logos yet. Upload one or extract one from your website during onboarding.
         </p>
       ) : (
         <ul className="mb-4 space-y-3">
@@ -159,7 +159,7 @@ export function BrandAssetsPanel({ compact }: { compact?: boolean }) {
       </Button>
       {atCap && !uploadError && (
         <p className="mt-2 text-xs text-zinc-400">
-          You've reached the soft limit of {LOGO_SOFT_CAP} — delete one to add another.
+          You've reached the soft limit of {LOGO_SOFT_CAP}. Delete one to add another.
         </p>
       )}
       {uploadError && <p className="mt-2 text-xs text-red-600">{uploadError}</p>}

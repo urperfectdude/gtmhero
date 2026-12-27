@@ -11,10 +11,10 @@ export function isNoOpenAIKeyError(err: unknown): boolean {
 export function keyErrorMessage(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.code === 'invalid_key') {
-      return "This key doesn't look valid — check for typos or an extra space."
+      return "This key doesn't look valid. Check for typos or an extra space."
     }
     if (err.code === 'validation_failed') {
-      return "Couldn't verify this key right now — check your connection and try again."
+      return "Couldn't verify this key right now. Check your connection and try again."
     }
   }
   return err instanceof Error ? err.message : String(err)

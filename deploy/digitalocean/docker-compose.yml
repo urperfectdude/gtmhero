@@ -1,0 +1,17 @@
+# gtmhero worker on a DigitalOcean droplet. Supabase stays on Supabase Cloud.
+# The worker only makes outbound connections, so no port is published.
+services:
+  worker:
+    build:
+      context: ../..
+      dockerfile: worker/Dockerfile
+    image: gtmhero-worker
+    restart: unless-stopped
+    stop_grace_period: 60s
+    env_file: worker.env
+    mem_limit: 700m
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

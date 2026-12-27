@@ -39,7 +39,7 @@ const SYSTEM =
   `historical_topics: comma-separated recurring topic clusters/campaigns. ` +
   `historical_ctas: comma-separated common calls to action observed. ` +
   `seasonality_notes: any timing/holiday/monthly patterns, or "" if the date range is too short/absent. ` +
-  `The suggested_* fields are edits to the CURRENT context's tone/content_pillars/key_messaging — return "" for ` +
+  `The suggested_* fields are edits to the CURRENT context's tone/content_pillars/key_messaging; return "" for ` +
   `any of them where the current value is already accurate and needs no change; do not invent facts not ` +
   `supported by the aggregate; if a performance field is present in the aggregate, factor correlated ` +
   `topics/formats into historical_topics or seasonality_notes as relevant, otherwise ignore performance entirely.`

@@ -14,6 +14,21 @@ import type { CalendarItem, ContentType, ItemStatus, Priority } from '@/lib/type
 import { LifecycleBadge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import { useUpdateItem } from './queries'
+import type { GenerationJob } from '@/lib/types'
+import type { ItemJobs } from './jobQueries'
+import { JobChip } from './JobStatus'
+
+/** The one job worth showing on a grid chip: running image > running wireframe > queued image >
+ * queued wireframe > failed (either). */
+function relevantJob(jobs: ItemJobs | undefined): GenerationJob | undefined {
+  if (!jobs) return undefined
+  const { image, wireframe } = jobs
+  return (
+    [image, wireframe].find((j) => j?.status === 'running') ??
+    [image, wireframe].find((j) => j?.status === 'queued') ??
+    [image, wireframe].find((j) => j?.status === 'failed')
+  )
+}
 
 const TYPE_ICONS: Record<ContentType, typeof Image> = {
   single_graphic: Image,
@@ -42,6 +57,7 @@ export function MonthGrid({
   items,
   calendarId,
   editedTimeIds,
+  jobsByItem,
   onSelect,
   onAddItem,
 }: {
@@ -49,6 +65,7 @@ export function MonthGrid({
   items: CalendarItem[]
   calendarId: string | undefined
   editedTimeIds: Set<string>
+  jobsByItem: Map<string, ItemJobs>
   onSelect: (item: CalendarItem) => void
   onAddItem: (date: Date) => void
 }) {
@@ -131,6 +148,7 @@ export function MonthGrid({
                 {dayItems.map((item) => {
                   const Icon = TYPE_ICONS[item.content_type]
                   const timeLabel = editedTimeIds.has(item.id) ? 'Time' : 'Suggested time'
+                  const job = relevantJob(jobsByItem.get(item.id))
                   return (
                     <button
                       key={item.id}
@@ -142,7 +160,7 @@ export function MonthGrid({
                       }}
                       onDragEnd={() => setDraggingId(null)}
                       onClick={() => onSelect(item)}
-                      title={`${item.title} — ${timeLabel}: ${format(new Date(item.scheduled_at), 'HH:mm')}`}
+                      title={`${item.title} · ${timeLabel}: ${format(new Date(item.scheduled_at), 'HH:mm')}`}
                       className={cn(
                         'flex w-full items-center gap-1 rounded-md px-1.5 py-1 text-left text-[11px] font-medium transition-colors',
                         CHIP_STYLES[item.status],
@@ -152,7 +170,8 @@ export function MonthGrid({
                     >
                       <Icon className="size-3 shrink-0" />
                       <span className="truncate">{item.title}</span>
-                      <LifecycleBadge stage={item.lifecycle_stage} compact className="ml-auto shrink-0" />
+                      {job && <JobChip job={job} className="ml-auto" />}
+                      <LifecycleBadge stage={item.lifecycle_stage} compact className={cn('shrink-0', !job && 'ml-auto')} />
                     </button>
                   )
                 })}

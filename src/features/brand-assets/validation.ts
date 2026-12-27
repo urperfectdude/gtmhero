@@ -28,16 +28,16 @@ export function validateLogoFile(file: File): LogoValidationResult {
   const ext = extensionOf(file.name)
 
   if (type === 'image/svg+xml' || ext === 'svg') {
-    return { ok: false, message: "SVG isn't supported yet — upload a PNG, JPEG, WebP, or ICO instead." }
+    return { ok: false, message: "SVG isn't supported yet. Upload a PNG, JPEG, WebP, or ICO instead." }
   }
 
   const typeOk = type ? ACCEPTED_LOGO_MIME_TYPES.includes(type) : ACCEPTED_EXTENSIONS.includes(ext)
   if (!typeOk) {
-    return { ok: false, message: "That file type isn't supported — upload a PNG, JPEG, WebP, or ICO instead." }
+    return { ok: false, message: "That file type isn't supported. Upload a PNG, JPEG, WebP, or ICO instead." }
   }
 
   if (file.size > MAX_LOGO_BYTES) {
-    return { ok: false, message: "Files over 5 MB aren't supported — try a smaller export of your logo." }
+    return { ok: false, message: "Files over 5 MB aren't supported. Try a smaller export of your logo." }
   }
 
   return { ok: true }

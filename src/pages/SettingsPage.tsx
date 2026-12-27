@@ -45,7 +45,7 @@ export function SettingsPage() {
 
         <div className="mb-4 rounded-xl bg-zinc-50 p-3 text-xs leading-relaxed text-zinc-600">
           GTM Hero uses your own OpenAI account for every AI generation (calendar planning,
-          wireframes, graphics, context summaries) — usage is billed directly to you. See{' '}
+          wireframes, graphics, context summaries). Usage is billed directly to you. See{' '}
           <a
             href="https://platform.openai.com/usage"
             target="_blank"

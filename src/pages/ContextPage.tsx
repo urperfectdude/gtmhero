@@ -18,10 +18,11 @@ import { useMarkCsvUploadApplied, type CsvDraft, type CsvUpload } from '@/featur
 import { BrandAssetsPanel } from '@/features/brand-assets/BrandAssetsPanel'
 import { ColorSwatches } from '@/features/brand-assets/ColorSwatches'
 import { useBrandLogos } from '@/features/brand-assets/queries'
+import { BrandStylesField } from '@/features/visual-styles/BrandStylesField'
 
-// Text-valued ContextContent keys only — brand_colors_hex is a string[] and
-// is edited via ColorSwatches instead, never through this generic field list.
-type TextContextKey = Exclude<keyof ContextContent, 'brand_colors_hex'>
+// Text-valued ContextContent keys only. brand_colors_hex and visual_styles are string[] and are
+// edited via ColorSwatches / BrandStylesField instead, never through this generic field list.
+type TextContextKey = Exclude<keyof ContextContent, 'brand_colors_hex' | 'visual_styles'>
 
 const FIELDS: { key: TextContextKey; label: string; hint: string; multiline: boolean }[] = [
   { key: 'company_name', label: 'Company name', hint: 'Your brand or company name', multiline: false },
@@ -35,13 +36,13 @@ const FIELDS: { key: TextContextKey; label: string; hint: string; multiline: boo
   { key: 'usp', label: 'Unique selling proposition', hint: 'The one thing that sets you apart', multiline: false },
   { key: 'key_messaging', label: 'Key messaging', hint: 'Recurring taglines or phrases, comma-separated', multiline: true },
   { key: 'content_pillars', label: 'Content pillars', hint: 'Topics to post about, comma-separated', multiline: false },
-  { key: 'posting_frequency', label: 'Posting frequency', hint: 'Usually filled by CSV import — e.g. 3x/week, mostly Tue/Thu/Sat mornings', multiline: false },
-  { key: 'historical_style_notes', label: 'Historical style notes', hint: 'Usually filled by CSV import — voice/style observed in past captions', multiline: true },
-  { key: 'historical_topics', label: 'Historical topics', hint: 'Usually filled by CSV import — recurring topic clusters/campaigns', multiline: true },
-  { key: 'historical_ctas', label: 'Historical CTAs', hint: 'Usually filled by CSV import — common calls to action observed', multiline: true },
-  { key: 'seasonality_notes', label: 'Seasonality notes', hint: 'Usually filled by CSV import — timing/seasonal patterns', multiline: true },
+  { key: 'posting_frequency', label: 'Posting frequency', hint: 'Usually filled by CSV import: e.g. 3x/week, mostly Tue/Thu/Sat mornings', multiline: false },
+  { key: 'historical_style_notes', label: 'Historical style notes', hint: 'Usually filled by CSV import: voice/style observed in past captions', multiline: true },
+  { key: 'historical_topics', label: 'Historical topics', hint: 'Usually filled by CSV import: recurring topic clusters/campaigns', multiline: true },
+  { key: 'historical_ctas', label: 'Historical CTAs', hint: 'Usually filled by CSV import: common calls to action observed', multiline: true },
+  { key: 'seasonality_notes', label: 'Seasonality notes', hint: 'Usually filled by CSV import: timing/seasonal patterns', multiline: true },
   { key: 'competitors', label: 'Competitors', hint: 'Who else is your audience comparing you to?', multiline: true },
-  { key: 'social_links', label: 'Social media links', hint: 'One profile URL per line — used as context only for now', multiline: true },
+  { key: 'social_links', label: 'Social media links', hint: 'One profile URL per line, used as context only for now', multiline: true },
   { key: 'dos_and_donts', label: "Do's and don'ts", hint: 'Anything the AI must always or never do', multiline: true },
 ]
 
@@ -98,7 +99,7 @@ export function ContextPage() {
 
   function restore(version: ContextVersion) {
     setForm({ ...EMPTY_CONTEXT, ...version.content })
-    setFeedback(`Loaded v${version.version_no} into the editor — save to make it current.`)
+    setFeedback(`Loaded v${version.version_no} into the editor. Save to make it current.`)
   }
 
   function handleAnalyzed(upload: CsvUpload, draft: CsvDraft) {
@@ -149,6 +150,16 @@ export function ContextPage() {
                   />
                 </div>
               )}
+              {key === 'brand_colors' && (
+                <div className="mt-4">
+                  <FieldGroup label="Visual styles">
+                    <BrandStylesField
+                      value={form.visual_styles}
+                      onChange={(next) => setForm((f) => ({ ...f, visual_styles: next }))}
+                    />
+                  </FieldGroup>
+                </div>
+              )}
             </div>
           ))}
 
@@ -171,7 +182,14 @@ export function ContextPage() {
               loading={save.isPending && !save.variables?.distill}
               onClick={() => {
                 const activeLogoId = brandLogos.data?.find((l) => l.is_active)?.id ?? ''
-                save.mutate({ content: { ...form, logo_asset_id: activeLogoId }, note: note || undefined })
+                // Omit visual_styles when empty so an old-shape context is not seen as changed.
+                const { visual_styles, ...rest } = form
+                const content: ContextContent = {
+                  ...rest,
+                  ...(visual_styles?.length ? { visual_styles } : {}),
+                  logo_asset_id: activeLogoId,
+                }
+                save.mutate({ content, note: note || undefined })
               }}
             >
               Save new version
@@ -198,7 +216,7 @@ export function ContextPage() {
           {versions.isLoading ? (
             <p className="text-sm text-zinc-400">Loading…</p>
           ) : !versions.data?.length ? (
-            <p className="text-sm text-zinc-400">No versions yet — save your context to create v1.</p>
+            <p className="text-sm text-zinc-400">No versions yet. Save your context to create v1.</p>
           ) : (
             <ol className="space-y-3">
               {versions.data.map((v) => (
@@ -236,7 +254,7 @@ export function ContextPage() {
           <h2 className="mb-2 text-sm font-semibold text-zinc-700">Import past content (CSV)</h2>
           <p className="mb-3 text-xs text-zinc-500">
             Upload a CSV export of what you've already posted. AI drafts posting frequency, style,
-            topics, CTAs, and seasonality — you review before anything is saved.
+            topics, CTAs, and seasonality. You review before anything is saved.
           </p>
           <Button variant="secondary" onClick={() => setUploadDialogOpen(true)}>
             <Upload className="size-4" />

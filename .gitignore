@@ -27,3 +27,6 @@ dist-ssr
 supabase/.branches
 supabase/.temp
 .env
+
+# Droplet secrets
+deploy/**/worker.env

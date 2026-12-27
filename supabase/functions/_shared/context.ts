@@ -1,4 +1,5 @@
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2'
+import { styleLabel, VISUAL_STYLES } from './visualStyles.ts'
 
 export interface ContextContent {
   business_description: string
@@ -26,6 +27,8 @@ export interface ContextContent {
   brand_colors_hex?: string[] // structured swatches alongside (not replacing) brand_colors
   logo_asset_id?: string // snapshot pointer to brand_logos.id active when this version was
                           // saved; NOT a DB FK, and explicitly excluded from contextToPrompt
+  // visual-style-presets: catalog style ids; optional, empty/absent = Modern SaaS hero
+  visual_styles?: string[]
 }
 
 export interface CurrentContext {
@@ -99,11 +102,19 @@ export function contextToPrompt(content: ContextContent | null): string {
       'Brand colors (hex)',
       content.brand_colors_hex?.length ? content.brand_colors_hex.join(', ') : undefined,
     ],
+    ['Brand visual styles for graphics', brandStylesLine(content.visual_styles)],
   ]
   for (const [label, value] of extras) {
     if (value && value.trim()) lines.push(`${label}: ${value}`)
   }
   return lines.join('\n')
+}
+
+/** Known style ids in catalog order as labels; undefined when none, so old prompts don't change. */
+function brandStylesLine(ids: unknown): string | undefined {
+  const selected = new Set(Array.isArray(ids) ? ids : [])
+  const known = VISUAL_STYLES.filter((s) => selected.has(s.id))
+  return known.length ? known.map((s) => styleLabel(s.id)).join(', ') : undefined
 }
 
 /**
@@ -119,8 +130,10 @@ export async function getEditsDigest(admin: SupabaseClient, userId: string): Pro
     .limit(50)
 
   if (!edits || edits.length === 0) return ''
-  const lines = edits.map(
-    (e) => `- changed "${e.field}": "${truncate(e.old_value)}" -> "${truncate(e.new_value)}"`,
+  const lines = edits.map((e) =>
+    e.field === 'visual_style'
+      ? `- changed post visual style: "${styleLabel(e.old_value)}" -> "${styleLabel(e.new_value)}"`
+      : `- changed "${e.field}": "${truncate(e.old_value)}" -> "${truncate(e.new_value)}"`,
   )
   return `The user manually edited previous AI suggestions as follows (learn from these preferences):\n${lines.join('\n')}`
 }

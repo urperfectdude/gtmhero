@@ -65,7 +65,7 @@ Deno.serve(async (req) => {
       const result = await chatJSON<{ slide: { headline: string; body: string } }>(
         apiKey,
         `You write short-form carousel post copy for social media.
-Return JSON: {"slide": {"headline": "...", "body": "..."}} — exactly one replacement slide.
+Return JSON: {"slide": {"headline": "...", "body": "..."}} Exactly one replacement slide.
 Headline: punchy, on-image lead line (<= 8 words). Body: 1-3 sentences of supporting copy.`,
         `BUSINESS CONTEXT:\n${contextToPrompt(context.content)}\n
 POST TITLE: ${item.title}
@@ -104,7 +104,7 @@ THEME: ${item.theme ?? ''}${previousBlock}`,
 
     // Full regen unselects the *entire* current set (its length may differ from the new one);
     // single-slide regen only unselects that one index -- same asymmetry as
-    // generate-wireframe (full) vs. generate-image (per-slide) today.
+    // generate-wireframe (full) vs. the image job in _shared/imageCore.ts (per-slide) today.
     let unselect = admin
       .from('item_generations')
       .update({ is_selected: false })

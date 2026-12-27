@@ -1,0 +1,7 @@
+# Build context for worker/Dockerfile (repo root). Never ship local env files or deps.
+.git
+**/node_modules
+dist
+**/*.local
+**/.env
+**/worker.env

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { addMonths, format, startOfMonth } from 'date-fns'
 import { CalendarPlus, ChevronLeft, ChevronRight, Plus, RefreshCw } from 'lucide-react'
 import type { CalendarItem } from '@/lib/types'
@@ -10,6 +10,7 @@ import { MonthGrid } from '@/features/calendar/MonthGrid'
 import { TrackingHeader } from '@/features/calendar/TrackingHeader'
 import { ItemDrawer } from '@/features/calendar/ItemDrawer'
 import { useOpenAIKeyStatus } from '@/features/settings/queries'
+import { latestJobsByItem, useGenerationJobs, useGenerationJobsSync } from '@/features/calendar/jobQueries'
 
 export function CalendarPage() {
   const [monthDate, setMonthDate] = useState(() => startOfMonth(new Date()))
@@ -21,6 +22,10 @@ export function CalendarPage() {
   const calendar = useCalendar(month)
   const items = useItems(calendar.data?.id)
   const editedTimeIds = useScheduledAtEditedIds(items.data?.map((i) => i.id) ?? [])
+  // generation-job-queue: live job status (Realtime + polling fallback) for the grid and drawer.
+  useGenerationJobsSync()
+  const jobs = useGenerationJobs()
+  const jobsByItem = useMemo(() => latestJobsByItem(jobs.data), [jobs.data])
 
   const selectedItem = selected ? (items.data?.find((i) => i.id === selected.id) ?? selected) : null
   const hasPlan = !!calendar.data && calendar.data.status !== 'draft'
@@ -82,7 +87,7 @@ export function CalendarPage() {
       )}
       {calendar.data?.status === 'failed' && (
         <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-          Calendar generation failed — try “Regenerate month”.
+          Calendar generation failed. Try “Regenerate month”.
         </div>
       )}
 
@@ -92,7 +97,8 @@ export function CalendarPage() {
         <>
           {calendar.data?.goal && (
             <p className="text-sm text-zinc-500">
-              <span className="font-semibold text-zinc-700">Monthly goal:</span> {calendar.data.goal}
+              <span className="font-semibold text-zinc-700">This month:</span>{' '}
+              <span className="whitespace-pre-line">{calendar.data.goal}</span>
             </p>
           )}
           <MonthGrid
@@ -100,6 +106,7 @@ export function CalendarPage() {
             items={items.data ?? []}
             calendarId={calendar.data?.id}
             editedTimeIds={editedTimeIds.data ?? new Set()}
+            jobsByItem={jobsByItem}
             onSelect={setSelected}
             onAddItem={(date) => setCreating({ date: format(date, 'yyyy-MM-dd') })}
           />
@@ -113,7 +120,7 @@ export function CalendarPage() {
           <CalendarPlus className="mx-auto mb-3 size-10 text-zinc-300" />
           <h2 className="text-lg font-semibold text-zinc-700">No plan for {format(monthDate, 'MMMM')} yet</h2>
           <p className="mx-auto mt-1 mb-5 max-w-md text-sm text-zinc-500">
-            Set your posting frequency, monthly goal, and themes — the AI will lay out the whole
+            Set your posting frequency, monthly goal, and themes, and the AI will lay out the whole
             month with suggested dates and times.
           </p>
           {noKey ? (

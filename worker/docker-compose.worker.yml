@@ -1,0 +1,27 @@
+# Adds the gtmhero worker to a self-hosted Supabase docker-compose:
+#   docker compose -f docker-compose.yml -f <path-to-gtmhero>/worker/docker-compose.worker.yml up -d
+# GTMHERO_REPO_DIR must point at this repository (build context). Deployment itself is out of scope
+# for generation-job-queue; this is packaging only.
+services:
+  gtmhero-worker:
+    build:
+      context: ${GTMHERO_REPO_DIR:-../gtmhero}
+      dockerfile: worker/Dockerfile
+    restart: unless-stopped
+    stop_grace_period: 60s
+    depends_on:
+      db:
+        condition: service_healthy
+      kong:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@db:${POSTGRES_PORT}/${POSTGRES_DB}
+      SUPABASE_URL: http://kong:8000
+      SUPABASE_SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY}
+      WORKER_IMAGE_CONCURRENCY: ${WORKER_IMAGE_CONCURRENCY:-2}
+      WORKER_WIREFRAME_CONCURRENCY: ${WORKER_WIREFRAME_CONCURRENCY:-4}
+      WORKER_WIREFRAME_PER_USER: ${WORKER_WIREFRAME_PER_USER:-2}
+      WORKER_SHUTDOWN_GRACE_SECONDS: ${WORKER_SHUTDOWN_GRACE_SECONDS:-45}
+      OPENAI_CHAT_MODEL: ${OPENAI_CHAT_MODEL:-}
+      OPENAI_IMAGE_MODEL: ${OPENAI_IMAGE_MODEL:-}
+      OPENAI_IMAGE_QUALITY: ${OPENAI_IMAGE_QUALITY:-}

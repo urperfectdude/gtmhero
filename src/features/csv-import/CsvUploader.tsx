@@ -174,7 +174,7 @@ export function CsvUploader({
       {summary && !stage && (
         <p className="text-sm text-emerald-700">
           {summary.rowCount} row{summary.rowCount === 1 ? '' : 's'} analyzed
-          {summary.skippedCount > 0 && `, ${summary.skippedCount} skipped`} — see below.
+          {summary.skippedCount > 0 && `, ${summary.skippedCount} skipped`}. See below.
         </p>
       )}
 

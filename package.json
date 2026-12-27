@@ -6,8 +6,11 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "lint": "oxlint",
-    "preview": "vite preview"
+    "lint": "oxlint && sh scripts/check-shared-sync.sh",
+    "preview": "vite preview",
+    "worker": "deno task --config worker/deno.json start",
+    "worker:stub": "deno task --config worker/deno.json stub",
+    "worker:check": "deno task --config worker/deno.json check"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.110.0",

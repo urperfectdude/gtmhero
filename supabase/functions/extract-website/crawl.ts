@@ -3,13 +3,13 @@
 
 const PER_PAGE_BYTES = 512 * 1024
 const TOTAL_BYTES = 2 * 1024 * 1024
-const PAGE_TIMEOUT_MS = 8_000
-const OVERALL_BUDGET_MS = 25_000
+const PAGE_TIMEOUT_MS = 30_000 // some real sites (e.g. heavy SPAs behind Cloudflare) take 12-15s to first byte
+const OVERALL_BUDGET_MS = 60_000
 const MAX_REDIRECTS = 3
 const MAX_SUBPAGES = 5
 const MAX_TEXT_CHARS = 8_000
 const MIN_TOTAL_TEXT_CHARS = 300
-const USER_AGENT = 'gtmhero-bot/1.0 (+onboarding profile extraction)'
+const USER_AGENT = "Mozilla/5.0 (compatible; gtmhero-bot/1.0; +onboarding profile extraction)"
 
 /** 400 = bad/unsafe URL; 422 = reachable-but-unusable (wizard drops to manual path). */
 export class CrawlError extends Error {

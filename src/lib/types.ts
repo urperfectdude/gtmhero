@@ -68,6 +68,8 @@ export interface ContextContent {
   brand_colors_hex?: string[] // structured swatches alongside (not replacing) brand_colors
   logo_asset_id?: string // snapshot pointer to brand_logos.id active when this version was
                           // saved; NOT a DB FK, and explicitly excluded from contextToPrompt
+  // visual-style-presets: catalog style ids; optional, empty/absent = Modern SaaS hero
+  visual_styles?: string[]
 }
 
 export const EMPTY_CONTEXT: ContextContent = {
@@ -143,6 +145,8 @@ export interface CalendarItem {
   hook: string
   cta: string
   design_instructions: string
+  /** single_graphic only: catalog style id; null = brand default (visual-style-presets). */
+  visual_style: string | null
 }
 
 export interface ItemGeneration {
@@ -159,7 +163,41 @@ export interface ItemGeneration {
   alt_text: string | null
   slide_headline: string | null
   slide_body: string | null
+  /** kind='wireframe' rows only: AI-proposed real images (0-3). Immutable after insert. */
+  asset_requests: AssetRequest[]
+  dismissed_asset_request_ids: string[]
+  /** Style id the attempt was generated with; null on pre-feature rows (brand default). */
+  visual_style: string | null
+  /** kind='wireframe': copy-budget violations found at insert time; [] = within budget. */
+  copy_warnings: string[]
   created_at: string
+}
+
+/** A real image the wireframe suggests the brand could supply (post-asset-requests). */
+export interface AssetRequest {
+  id: string
+  label: string
+  detail: string | null
+  zone: string | null // bracket-zone name in the wireframe, e.g. "VISUAL"
+}
+
+/** Item-scoped upload used as a gpt-image reference image (post-references bucket). */
+export interface ItemReferenceImage {
+  id: string
+  item_id: string
+  user_id: string
+  source: 'requested' | 'user_added'
+  request_id: string | null
+  generation_id: string | null
+  label: string
+  detail: string | null
+  zone: string | null
+  storage_path: string
+  filename: string
+  mime_type: 'image/png' | 'image/jpeg' | 'image/webp'
+  byte_size: number
+  created_at: string
+  updated_at: string
 }
 
 export interface OpenAIKeyStatus {
@@ -175,4 +213,33 @@ export interface ItemEdit {
   old_value: string | null
   new_value: string | null
   created_at: string
+}
+
+// generation-job-queue (migration 20260711000001). Select-only for owners; every write goes through
+// the enqueue/cancel/retry RPCs or the worker.
+export type GenerationJobKind = 'wireframe' | 'image'
+export type GenerationJobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'canceled'
+
+export interface GenerationJob {
+  id: string
+  user_id: string
+  calendar_id: string | null
+  item_id: string | null
+  kind: GenerationJobKind
+  source: 'auto' | 'user' | 'retry'
+  payload: { slide_index?: number; feedback?: string }
+  status: GenerationJobStatus
+  attempts: number
+  max_attempts: number
+  run_after: string
+  error_code: string | null
+  error_message: string | null
+  retry_of: string | null
+  superseded_at: string | null
+  created_at: string
+  started_at: string | null
+  finished_at: string | null
+  updated_at: string
+  // locked_by / lease_token / locked_until / prev_item_status / reserved_attempt_no are readable
+  // but worker-internal, so they are left off this type.
 }

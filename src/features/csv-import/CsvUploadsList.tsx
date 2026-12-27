@@ -46,7 +46,7 @@ export function CsvUploadsList({
                 )}
               </div>
               <p className="text-xs text-zinc-500">
-                {new Date(upload.uploaded_at).toLocaleDateString()} — {upload.row_count} row
+                {new Date(upload.uploaded_at).toLocaleDateString()} · {upload.row_count} row
                 {upload.row_count === 1 ? '' : 's'} analyzed
                 {upload.skipped_row_count > 0 && `, ${upload.skipped_row_count} skipped`}
               </p>

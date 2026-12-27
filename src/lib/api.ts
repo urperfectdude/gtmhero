@@ -34,6 +34,15 @@ export async function invokeFunction<T>(name: string, body: Record<string, unkno
   return data as T
 }
 
+/** Calls a Postgres RPC and converts a PostgrestError into ApiError. SQL functions put their
+ * machine-readable code in the exception HINT (e.g. 'no_openai_key', 'already_started'), so
+ * isNoOpenAIKeyError and friends work the same as for Edge Function errors. */
+export async function callRpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase.rpc(fn, args)
+  if (error) throw new ApiError(error.message, error.hint || undefined)
+  return data as T
+}
+
 export async function signedUrl(path: string, expiresIn = 3600, bucket = 'post-media'): Promise<string> {
   const { data, error } = await supabase.storage.from(bucket).createSignedUrl(path, expiresIn)
   if (error || !data) throw error ?? new Error('Could not create signed URL')
