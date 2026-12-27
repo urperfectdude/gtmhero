@@ -2,7 +2,7 @@
 // bumped without a code change. The API key itself is per-user (BYOK) and is
 // always passed in by the caller (resolved via `_shared/keys.ts`), never
 // read from a project-wide secret here.
-export const CHAT_MODEL = Deno.env.get('OPENAI_CHAT_MODEL') || 'gpt-5' // || so an empty env var (e.g. compose `${VAR:-}`) still defaults
+export const CHAT_MODEL = Deno.env.get('OPENAI_CHAT_MODEL') || 'gpt-6.2-sol' // || so an empty env var (e.g. compose `${VAR:-}`) still defaults
 
 const DEFAULT_OPENAI_API_BASE = 'https://api.openai.com/v1'
 const LOCAL_STUB_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1', 'host.docker.internal'])

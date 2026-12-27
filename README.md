@@ -44,7 +44,7 @@ v1 is download-only.
    supabase link --project-ref <PROJECT_REF>
    ```
    Optional model-choice overrides (not credentials, still project-level secrets):
-   `OPENAI_CHAT_MODEL` (default `gpt-5`), `OPENAI_IMAGE_MODEL` (unset by default: the newest `gpt-image` model each user's key can access is picked automatically; set it only to pin one),
+   `OPENAI_CHAT_MODEL` (default `gpt-6.2-sol`), `OPENAI_IMAGE_MODEL` (unset by default: the newest `gpt-image` model each user's key can access is picked automatically; set it only to pin one),
    `OPENAI_IMAGE_QUALITY` (default `medium`).
 3. First deploy (afterwards CI does this on every push touching `supabase/`):
    ```sh
