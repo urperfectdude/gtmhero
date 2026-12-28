@@ -25,7 +25,7 @@ export function ActionRow({
   const [open, setOpen] = useState(false)
   const id = useId()
   return (
-    <div className="px-4 py-3 sm:px-5 print:break-inside-avoid">
+    <div className="px-4 py-3 transition-colors duration-200 hover:bg-canvas/70 sm:px-5 print:break-inside-avoid">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
         <div className="flex min-w-0 flex-1 basis-72 items-start gap-3">
           {onDone && (
@@ -83,7 +83,7 @@ export function ActionList({ title, note, before, show = 4, children }: { /** Le
         {note && <p className="shrink-0 text-sm text-muted">{note}</p>}
       </div>}
       {before}
-      <ul className="divide-y divide-line rounded-xl border border-line bg-white">
+      <ul className="divide-y divide-line overflow-clip rounded-xl border border-line bg-white">
         {rows.map((row, i) => (
           <li key={row.key ?? i} className={cn(!all && i >= show && 'hidden print:list-item')}>
             {row}

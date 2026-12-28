@@ -142,6 +142,26 @@
   }
 }
 
+/* A cell that lights up once, when its [data-glow] parent is reached: either the parent itself is hovered
+   (data-glow="self"), or something inside it marked data-glow-by is hovered or focused. */
+@utility glow {
+  :is([data-glow="self"]:hover, [data-glow]:has([data-glow-by]:is(:hover, :focus-within))) & {
+    animation: glow 0.7s ease-out var(--glow-delay, 0s);
+  }
+}
+
+@keyframes glow {
+  40% {
+    background-color: var(--color-accent);
+    border-color: var(--color-accent);
+    scale: 1.08;
+  }
+}
+@keyframes hop {
+  40% {
+    translate: 0 -3px;
+  }
+}
 @keyframes rise {
   from {
     opacity: 0;

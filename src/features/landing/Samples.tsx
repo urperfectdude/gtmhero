@@ -39,7 +39,7 @@ export function VisibilitySheet() {
         <span className="ml-2 text-base font-normal tracking-normal text-muted">out of 100</span>
       </p>
       <ul className="mt-6 space-y-4 text-sm">
-        {parts.map((p) => (
+        {parts.map((p, i) => (
           <li key={p.label}>
             <div className="flex items-baseline justify-between gap-4">
               <span>{p.label}</span>
@@ -48,7 +48,11 @@ export function VisibilitySheet() {
               </span>
             </div>
             <div aria-hidden="true" className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-sunk">
-              <div className="h-full rounded-full bg-accent" style={{ width: `${(p.points / p.of) * 100}%` }} />
+              {/* Fills once the card has scrolled into view. */}
+              <div
+                className="h-full origin-left scale-x-0 rounded-full bg-accent transition-[scale] duration-1000 ease-out in-data-shown:scale-x-100 motion-reduce:scale-x-100"
+                style={{ width: `${(p.points / p.of) * 100}%`, transitionDelay: `${300 + i * 120}ms` }}
+              />
             </div>
           </li>
         ))}
@@ -226,7 +230,11 @@ export function MonthSample() {
       </p>
       <div className="mt-3 grid grid-cols-7 gap-1.5">
         {Array.from({ length: 28 }, (_, i) => (
-          <span key={i} className={cn('h-7 rounded', [0, 2, 4].includes(i % 7) ? (i < 5 ? 'bg-accent' : 'bg-accent-100') : 'bg-sunk')} />
+          <span
+            key={i}
+            style={{ '--glow-delay': `${i * 25}ms` } as React.CSSProperties}
+            className={cn('h-7 rounded', [0, 2, 4].includes(i % 7) ? (i < 5 ? 'bg-accent' : 'glow bg-accent-100') : 'bg-sunk')}
+          />
         ))}
       </div>
     </div>

@@ -4,7 +4,7 @@ import { Check, Plus } from 'lucide-react'
 import { useAuth } from '@/auth/AuthProvider'
 import { Button } from '@/components/ui/button'
 import { Logo } from '@/components/ui/logo'
-import { HeroCells } from '@/features/landing/HeroCells'
+import { BannerCells, HeroCells } from '@/features/landing/HeroCells'
 import { BookCallLink } from '@/features/landing/BookCallLink'
 import { MonthSample, PostSample, ReviewNote, SiteSample, VisibilitySheet, WeekSample } from '@/features/landing/Samples'
 import { Showcase } from '@/features/landing/Showcase'
@@ -114,6 +114,7 @@ function Reveal({ children, wait = 0, className }: { children: React.ReactNode; 
   return (
     <div
       ref={ref}
+      data-shown={shown || undefined}
       style={{ transitionDelay: `${wait}ms` }}
       className={cn(
         'transition duration-700 ease-out motion-reduce:translate-y-0 motion-reduce:opacity-100 print:translate-y-0 print:opacity-100',
@@ -170,7 +171,7 @@ export function LandingPage() {
 
       <main>
         {/* pointer-events: the empty space beside the text belongs to the cells behind it. */}
-        <section className="relative isolate">
+        <section data-glow className="relative isolate">
           <HeroCells />
           <div className="pointer-events-none mx-auto max-w-4xl px-4 pt-14 pb-20 text-center *:pointer-events-auto sm:pt-24 lg:pb-28">
             <p className="animate-rise text-sm text-balance text-body sm:text-base">The AI go-to-market platform</p>
@@ -182,7 +183,7 @@ export function LandingPage() {
                 ? 'Enter your website. Get your go-to-market strategy, a month of content and the graphics to go with it. Your strategy is free.'
                 : 'Enter your website. gtmhero learns your business, plans a month of content around your goal and turns every idea into a finished graphic.'}
             </p>
-            <div className="mx-auto mt-10 max-w-2xl animate-rise" style={delay(240)}>
+            <div data-glow-by className="mx-auto mt-10 max-w-2xl animate-rise" style={delay(240)}>
               <StartForm id={START_FORM} centered />
             </div>
             <p className="mt-6 flex animate-rise flex-wrap items-center justify-center gap-x-2 text-sm text-body" style={delay(320)}>
@@ -245,11 +246,11 @@ export function LandingPage() {
               </Reveal>
               <ol className="mt-12 grid gap-10 sm:grid-cols-2 lg:mt-16 lg:grid-cols-4 lg:gap-8">
                 {TEAM.map((t, i) => (
-                  <li key={t.title}>
+                  <li key={t.title} data-glow="self">
                     <Reveal wait={i * 120}>
                       <span className="flex gap-1.5" aria-hidden="true">
                         {Array.from({ length: t.size }, (_, n) => (
-                          <span key={n} className={cn('size-8 rounded-md border', t.size === 1 ? 'border-accent bg-accent' : 'border-control/50 bg-white')} />
+                          <span key={n} style={{ '--glow-delay': `${n * 90}ms` } as React.CSSProperties} className={cn('glow size-8 rounded-md border', t.size === 1 ? 'border-accent bg-accent' : 'border-control/50 bg-white')} />
                         ))}
                       </span>
                       <h3 className="type-h2 mt-5">{t.title}</h3>
@@ -277,14 +278,14 @@ export function LandingPage() {
             {STEPS.map(({ title, body, Sample }, i) => (
               <li key={title}>
                 <Reveal wait={i * 140} className="h-full">
-                  <div className="panel flex h-full flex-col overflow-clip border border-line bg-white max-lg:sm:flex-row">
+                  <div data-glow="self" className="group/step panel flex h-full flex-col overflow-clip border border-line bg-white transition-[translate,border-color] duration-300 ease-out hover:-translate-y-1 hover:border-control/60 max-lg:sm:flex-row">
                     {/* A picture of the step. The text below says the same. */}
                     <div aria-hidden="true" className="flex h-64 items-center justify-center border-line bg-band p-6 max-lg:sm:w-1/2 max-lg:sm:border-r max-sm:border-b lg:border-b">
                       <Sample />
                     </div>
                     <div className="p-6 max-lg:sm:w-1/2 max-lg:sm:self-center">
                       <h3 className="type-h2 flex items-center gap-3">
-                        <span className="type-h3 flex size-8 shrink-0 items-center justify-center rounded-md bg-accent tabular-nums">{i + 1}</span>
+                        <span className="type-h3 flex size-8 shrink-0 items-center justify-center rounded-md bg-accent tabular-nums transition-[rotate] duration-300 group-hover/step:-rotate-6">{i + 1}</span>
                         {title}
                       </h3>
                       <p className="mt-3 text-pretty text-body">{body}</p>
@@ -349,12 +350,13 @@ export function LandingPage() {
 
         <section className="mx-auto max-w-6xl px-4 pb-20 lg:pb-28">
           <Reveal>
-            <div className="rounded-2xl bg-ink px-6 py-16 text-center text-white sm:py-24">
+            <div data-glow className="relative isolate rounded-2xl bg-ink px-6 pt-16 pb-24 text-center text-white sm:py-24">
+              <BannerCells />
               <h2 className="type-h1 mx-auto max-w-2xl text-balance">
                 Your next customers are out there. Go and get them.
               </h2>
               <div className="mt-8 flex flex-wrap justify-center gap-3 [&_:focus-visible]:outline-white">
-                <Button type="button" size="lg" className="bg-accent text-ink hover:bg-[#f7c44d]" onClick={goToStart}>
+                <Button type="button" size="lg" data-glow-by className="bg-accent text-ink hover:bg-[#f7c44d]" onClick={goToStart}>
                   {START_LABEL}
                 </Button>
                 <BookCallLink variant="ghost" className="text-white hover:bg-white/10 hover:text-white" />
