@@ -461,6 +461,16 @@ hash. **Chat** (`worker/strategy/chat.ts`, `PlanChat.tsx`): one synchronous AI c
 `gtm_settings.chat_limit` per strategy, one at a time, failed ones not counted. Changed parts pass the same checks as the first
 writing, and the last change can be undone. A full update writes the plan again, without chat changes.
 
+## Teams of agents (added 2026-12-28)
+
+`worker/strategy/agents.ts`, migration `20270101000001`. Three stages, each a team of separate AI calls working at the same time.
+`scout` (before focus): three researchers search the web for customers, alternatives and channels. `propose`: three strategists
+(direct, partners, being found) each argue for their own way, and the `focus` call acts as lead and chooses. `critique` (after plan):
+two reviewers look for what would make the plan fail, and an editor repairs it. An agent that fails is left out, and a broken repair
+keeps the draft. Raw web text reaches the strategists only. Updates ask the teams again but skip `scout`. `gtm_claim` hands out
+these stages only when the service passes `p_agents`, so the database can be updated before the service. Off switch:
+`gtm_settings.agents`.
+
 ## Review and live research (added 2026-12-27)
 
 Migration `20261230000001`. **Review:** after `understand` a new strategy waits in state `review`. The visitor checks the details and

@@ -13,6 +13,7 @@ import { chatJSON } from '../../supabase/functions/_shared/openai.ts'
 import { CrawlError, crawlSite } from '../../supabase/functions/_shared/crawl.ts'
 import { findings, reportStage, type SearchPart, searchStage, type Usage as SearchUsage } from './report.ts'
 import { compareStage, researchFindings, type ResearchPart, researchStage } from './research.ts'
+import { type CritiquePart, critiqueStage, proposalsBlock, type ProposePart, proposeStage, type ScoutPart, scoutStage } from './agents.ts'
 import { applyChat, CHAT_SYSTEM, chatPrompt, parseTurns } from './chat.ts'
 import { ownerKey } from './ownerKey.ts'
 import { clientAddress, hmacHex, sha256Hex, siteKey } from './identity.ts'
@@ -133,7 +134,7 @@ async function load(tokenHash: string): Promise<any> {
 
 // deno-lint-ignore no-explicit-any
 function toView(row: any, chatLimit: number): StrategyView {
-  const next = (['understand', 'focus', ...(row.search_report ? [] : ['search', 'report'] as const), ...(row.research ? [] : ['research', 'compare'] as const), 'plan', 'week'] as const)
+  const next = (['understand', ...(row.pending.focus ? [] : row.result ? ['propose'] as const : ['scout', 'propose'] as const), 'focus', ...(row.search_report ? [] : ['search', 'report'] as const), ...(row.research ? [] : ['research', 'compare'] as const), 'plan', 'critique', 'week'] as const)
     .find((s) => !(s in row.pending)) ?? 'week'
   const leased = row.lease_until && new Date(row.lease_until) > new Date() ? (row.lease_stage as Stage) : null
   const waiting: Stage | null =
@@ -175,7 +176,7 @@ interface Claim {
   answers: StrategyAnswers | null
   description: string | null
   corrections: Corrections
-  pending: { understand?: UnderstandPart; focus?: FocusPart; search?: SearchPart; research?: ResearchPart; plan?: PlanPart }
+  pending: { understand?: UnderstandPart; focus?: FocusPart; search?: SearchPart; research?: ResearchPart; plan?: PlanPart; scout?: ScoutPart; propose?: ProposePart; critique?: CritiquePart }
   search_report: SearchReport | null
   research: Research | null
   pages: Page[] | null
@@ -193,7 +194,7 @@ const running = new Set<Promise<void>>()
 
 /** Starts the next stage in the background, if one is due and nobody else holds it. */
 async function advance(tokenHash: string) {
-  const claim = await rpc<Claim | null>('gtm_claim', { p_token_hash: tokenHash })
+  const claim = await rpc<Claim | null>('gtm_claim', { p_token_hash: tokenHash, p_agents: true })
   if (!claim) return
   const stage = runStage(claim).finally(() => running.delete(stage))
   running.add(stage)
@@ -233,7 +234,7 @@ async function runStage(claim: Claim) {
   console.log(JSON.stringify({ strategy: claim.id, stage: claim.stage, code: code ?? 'ok', reason, ms, saved }))
 }
 
-/** One AI call, always with a hard deadline that ends before the stage's lease does. */
+/** One stage's AI work, one agent or a team, always with a hard deadline that ends before the stage's lease does. */
 async function think(claim: Claim, stage: Exclude<Stage, 'crawl'>, usage: Usage): Promise<unknown> {
   const key = ownerKey()
   if (!key) throw new Error('not configured')
@@ -259,13 +260,21 @@ async function think(claim: Claim, stage: Exclude<Stage, 'crawl'>, usage: Usage)
     })
 
   const { understand, focus, plan } = claim.pending
+  // Teams count every call they make. A stage with one call reports its usage as before.
+  const team = (): SearchUsage => Object.assign(usage, { calls: 0, searches: 0, input_tokens: 0, output_tokens: 0 })
   if (stage === 'understand') return checkUnderstand(await ask(UNDERSTAND_SYSTEM, understandPrompt(brief, sources.pages)), sources)
   if (!understand) throw new Error('missing stage')
   const company = understand.understood.company_name.text
-  if (stage === 'focus') return checkFocus(await ask(FOCUS_SYSTEM, focusPrompt(brief, understand)), sources, company)
+  if (stage === 'scout') return await scoutStage(key, understand, team())
+  if (stage === 'propose') {
+    return await proposeStage(key, { brief, understand, scout: claim.pending.scout, known: researchFindings(claim.research), sources }, team())
+  }
+  if (stage === 'focus') {
+    return checkFocus(await ask(FOCUS_SYSTEM, focusPrompt(brief, understand) + proposalsBlock(claim.pending.propose)), sources, company)
+  }
   if (!focus) throw new Error('missing stage')
   if (stage === 'search' || stage === 'report' || stage === 'research' || stage === 'compare') {
-    const spent: SearchUsage = Object.assign(usage, { calls: 0, searches: 0, input_tokens: 0, output_tokens: 0 })
+    const spent = team()
     if (stage === 'research') return await researchStage(key, understand, focus, spent)
     if (stage === 'compare') return await compareStage(key, { part: claim.pending.research, brief, understand, focus, sources, name: company }, spent)
     if (stage === 'search') return await searchStage(key, claim.website, focus.buyer_questions ?? [], sources, spent)
@@ -275,9 +284,11 @@ async function think(claim: Claim, stage: Exclude<Stage, 'crawl'>, usage: Usage)
   const found = [researchFindings(claim.research), findings(claim.search_report)].filter(Boolean).join('\n')
   if (stage === 'plan') return checkPlan(await ask(PLAN_SYSTEM, planPrompt(brief, understand, focus, found)), sources)
   if (!plan) throw new Error('missing stage')
-  const prompt = weekPrompt(brief, understand, focus, plan, weekMinutes(brief.answers).minutes, found)
+  if (stage === 'critique') return await critiqueStage(key, { brief, understand, focus, plan, found, sources }, team())
+  const final = claim.pending.critique?.plan ?? plan
+  const prompt = weekPrompt(brief, understand, focus, final, weekMinutes(brief.answers).minutes, found)
   const week = checkWeek(await ask(WEEK_SYSTEM, prompt), sources, brief.answers)
-  const result = assemble(understand, focus, plan, week)
+  const result = assemble(understand, focus, final, week)
   return { result, text: strategyText(result, brief, found) }
 }
 

@@ -24,12 +24,15 @@ const FALLBACK_JOBS = [
   { job: 'Keep track of replies', question: 'Which simple tools are best for a small team to track sales conversations and follow-ups?' },
 ]
 
+/** The privacy page promises that searches never carry the company's name. */
+export function anonymous(text: string, understood: UnderstandPart['understood']): string {
+  const company = understood.company_name.text.trim()
+  return company.length > 2 ? text.replaceAll(new RegExp(company.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), 'this product') : text
+}
+
 /** One search per tool job, one for the alternatives, one for places and one for where to be listed. */
 export function researchQuestions({ understood }: UnderstandPart, focus: FocusPart): { topic: Topic; question: string }[] {
   const jobs = focus.tool_jobs?.length ? focus.tool_jobs : FALLBACK_JOBS
-  // The privacy page promises that searches never carry the company's name.
-  const company = understood.company_name.text.trim()
-  const anonymous = (text: string) => (company.length > 2 ? text.replaceAll(new RegExp(company.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), 'this product') : text)
   const known = understood.competitors.map((c) => c.text).join(', ')
   const questions: { topic: Topic; question: string }[] = [
     ...jobs.map(({ job, question }) => ({
@@ -49,7 +52,7 @@ export function researchQuestions({ understood }: UnderstandPart, focus: FocusPa
       question: `Where should a business that offers this get listed so that ${focus.segment.name} and AI assistants find it: ${understood.offerings.text}?${understood.industry.text ? ` Industry: ${understood.industry.text}.` : ''} Look at launch sites (such as Product Hunt), review sites (such as G2, Capterra, Clutch or Trustpilot), general directories (such as Crunchbase or Google Business Profile), marketplaces and partner directories of the platforms it works with, and directories of its own industry and country. Name the 8 that fit best and accept this kind of business today. For each give the name, the address of the page to submit or sign up on, what kind of site it is, whether a basic listing is free, and what is needed to get listed. Leave out any that do not accept this kind of business.`,
     },
   ]
-  return questions.map((q) => ({ ...q, question: anonymous(q.question) }))
+  return questions.map((q) => ({ ...q, question: anonymous(q.question, understood) }))
 }
 
 export async function researchStage(key: string, understand: UnderstandPart, focus: FocusPart, usage: Usage): Promise<ResearchPart> {

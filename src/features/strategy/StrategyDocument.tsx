@@ -153,7 +153,26 @@ export function StrategyDocument({ token, view, result }: { token: string; view:
         ]}
       </ActionList>
 
-      {view.research && <ToolsSection research={view.research} />}
+      {/* Most important first: being recommended, then reaching customers, then the plan and its background. */}
+      {view.search_report && <SearchReportSection report={view.search_report} onCreate={createContent} />}
+
+      {view.research && <ListingsSection research={view.research} />}
+
+      <ActionList title="Find customers here">
+        {[
+          ...(view.research?.places ?? []).map((p) => (
+            <ActionRow key={p.name} text={<><span className="font-medium">{p.name}:</span> {p.how}</>} actions={<Visit name={p.name} url={p.url} />} />
+          )),
+          ...result.segment.where.map((w) => (
+          <ActionRow
+            key={w.place}
+            text={w.place}
+            note={w.check ? 'Check it exists' : undefined}
+            actions={<OpenLink url={searchUrl(w.place)}>Search</OpenLink>}
+          />
+          )),
+        ]}
+      </ActionList>
 
       <ActionList title="Say this">
         {[
@@ -177,28 +196,6 @@ export function StrategyDocument({ token, view, result }: { token: string; view:
           ) : null,
         ]}
       </ActionList>
-
-      <ActionList title="Find customers here">
-        {[
-          ...(view.research?.places ?? []).map((p) => (
-            <ActionRow key={p.name} text={<><span className="font-medium">{p.name}:</span> {p.how}</>} actions={<Visit name={p.name} url={p.url} />} />
-          )),
-          ...result.segment.where.map((w) => (
-          <ActionRow
-            key={w.place}
-            text={w.place}
-            note={w.check ? 'Check it exists' : undefined}
-            actions={<OpenLink url={searchUrl(w.place)}>Search</OpenLink>}
-          />
-          )),
-        ]}
-      </ActionList>
-
-      {view.research && <ListingsSection research={view.research} />}
-
-      {view.research && <RivalsSection research={view.research} />}
-
-      {view.search_report && <SearchReportSection report={view.search_report} onCreate={createContent} />}
 
       <ActionList title="Your next 90 days">
         {result.phases.map((p, i) => (
@@ -231,6 +228,10 @@ export function StrategyDocument({ token, view, result }: { token: string; view:
           />
         ))}
       </ActionList>
+
+      {view.research && <ToolsSection research={view.research} />}
+
+      {view.research && <RivalsSection research={view.research} />}
 
       <ActionList title="Behind the plan" show={9}>
         {[

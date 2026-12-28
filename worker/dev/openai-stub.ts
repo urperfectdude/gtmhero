@@ -187,6 +187,16 @@ function gtm(task: string, user: string) {
       outreach: [{ candidate: 1, why: 'It compares tools like yours.', message: 'Hi [editor name], would you consider adding us? See https://evil.test/x' }, { candidate: 99, why: 'Not real.', message: 'Hi' }],
     }
   }
+  if (task === 'propose one way to win') {
+    const way = user.includes('MARKET RESEARCH') ? 'researched' : 'unresearched'
+    return { customer: `Stub ${way} customer`, channel: lies ? 'Read https://evil.test/now' : 'Stub channel', why: lies ? 'Loved by 9,000 customers.' : 'It fits the time.', first_move: 'Call three owners.', risk: 'Nobody answers.', fit: 4 }
+  }
+  if (task === 'find what would make') return { problems: [{ problem: 'Ten messages a week will not lead to 20 talks.', fix: 'Message 15 owners a week.' }] }
+  if (task === 'repair this 90-day plan') {
+    const plan = JSON.parse(user.match(/DRAFT PLAN\n(.*)/)?.[1] ?? '{}')
+    plan.phases[0].actions[0].text = 'Message 15 owners a week'
+    return lies ? { phases: [] } : plan
+  }
   if (task === 'change this plan') {
     const message = user.match(/<visitor>\n([\s\S]*?)\n<\/visitor>/)?.[1] ?? ''
     const plan = JSON.parse(user.match(/CURRENT PLAN\n(.*)/)?.[1] ?? '{}')
@@ -267,7 +277,7 @@ async function chat(req: Request) {
   const user: string = body.messages?.[1]?.content ?? ''
   await sleep(chatDelay)
   const usage = { prompt_tokens: Math.round((system.length + user.length) / 4), completion_tokens: 900 }
-  const task = system.match(/TASK: (say what this business is|choose the focus for the next 90 days|write the 90-day plan|write the first week|review how easily|advise this business|turn web research into comparisons|change this plan)/)?.[1]
+  const task = system.match(/TASK: (say what this business is|choose the focus for the next 90 days|write the 90-day plan|write the first week|review how easily|advise this business|turn web research into comparisons|change this plan|propose one way to win|find what would make|repair this 90-day plan)/)?.[1]
   if (task) {
     const text = gtmMode === 'broken' ? '{"segment": {"name": "cut o' : JSON.stringify(gtm(task, user))
     return json({ model: body.model, usage, choices: [{ message: { role: 'assistant', content: text } }] })

@@ -1,16 +1,19 @@
 import { useEffect } from 'react'
-import { NavLink, Navigate, Outlet } from 'react-router-dom'
+import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router-dom'
 import { LogOut } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/auth/AuthProvider'
 import { Button } from '@/components/ui/button'
+import { buttonClass } from '@/components/ui/button-styles'
+import { Notice } from '@/components/ui/notice'
 import { Logo } from '@/components/ui/logo'
 import { ErrorState, LoadingState } from '@/components/ui/states'
 import { useCurrentContextVersionId } from '@/features/onboarding/queries'
 import { clearPending, pendingFor } from '@/features/strategy/pending'
 import { carriedStrategy } from '@/features/strategy/storage'
+import { isUnfinished, useMyStrategies } from '@/features/strategy/queries'
 import { STRATEGY_OPEN } from '@/lib/links'
-import { cn } from '@/lib/utils'
+import { cn, hostOf } from '@/lib/utils'
 
 const navItems = [
   ...(STRATEGY_OPEN ? [{ to: '/strategies', label: 'Strategy' }] : []),
@@ -18,6 +21,25 @@ const navItems = [
   { to: '/context', label: 'Business Context' },
   { to: '/settings', label: 'Settings' },
 ]
+
+/** Someone who left before approving the details has no strategy, and would not know why. */
+function FinishSetup() {
+  const { pathname } = useLocation()
+  const open = useMyStrategies().data?.find(isUnfinished)
+  if (!open || pathname === '/strategies') return null // the list says it itself
+  return (
+    <Notice
+      tone="warning"
+      className="mb-6"
+      title={`Your strategy for ${open.company ?? hostOf(open.website)} is not written yet. Check your details to get it.`}
+      action={
+        <Link to={`/strategy/${open.id}`} className={buttonClass({ size: 'sm' })}>
+          Finish setup
+        </Link>
+      }
+    />
+  )
+}
 
 export function AppLayout() {
   const { session, loading, isPasswordRecovery } = useAuth()
@@ -99,6 +121,7 @@ export function AppLayout() {
         </div>
       </header>
       <main className="mx-auto max-w-6xl px-4 py-6 md:py-8">
+        {STRATEGY_OPEN && <FinishSetup />}
         <Outlet />
       </main>
     </div>

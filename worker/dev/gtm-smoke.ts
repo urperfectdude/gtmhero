@@ -87,7 +87,7 @@ async function cleanup() {
   await sql`delete from gtm_hits where strategy_id in (select id from gtm_strategies where website like '%gtm-smoke.test%') or hash like 'smoke%'`
   await sql`delete from gtm_strategies where website like '%gtm-smoke.test%'`
   await sql`delete from gtm_site_cache where site_key like '%gtm-smoke.test%'`
-  await sql`update gtm_settings set ${sql(settings, 'enabled', 'daily_limit', 'visitor_limit', 'reasoning_effort', 'search_report', 'research', 'chat_limit')}`
+  await sql`update gtm_settings set ${sql(settings, 'enabled', 'daily_limit', 'visitor_limit', 'reasoning_effort', 'search_report', 'research', 'agents', 'chat_limit')}`
   await sql`delete from gtm_daily where day = gtm_today()`
   if (daily.length) await sql`insert into gtm_daily ${sql(daily)}`
   for (const id of users) await admin.auth.admin.deleteUser(id)
@@ -99,7 +99,7 @@ try {
   await stub('/__delay', { chat_ms: 30 })
   await seedSite(SITE)
   // The older checks count AI calls without the report. Its own checks follow at the end.
-  await sql`update gtm_settings set enabled = true, daily_limit = 1000, visitor_limit = 2, search_report = false, research = false`
+  await sql`update gtm_settings set enabled = true, daily_limit = 1000, visitor_limit = 2, search_report = false, research = false, agents = false`
 
   // ── Starting needs an account ──
   const signedOut = await call(newToken(), 'start', { website: SITE })
@@ -217,6 +217,40 @@ try {
   check('research: search down still gives the strategy', offline.state === 'ready' && offline.research?.tools.length === 0, offline)
   await stub('/__gtm', { mode: 'ok' })
   await sql`update gtm_settings set research = false`
+
+  // ── Agent teams ──
+  await sql`update gtm_settings set agents = true`
+  await stub('/__reset')
+  await stub('/__delay', { chat_ms: 30 })
+  const teamed = await finished()
+  const teamCalls = await stubLog()
+  const teamCount = (path: string) => teamCalls.filter((l) => l.path === path).length
+  check('agents: 3 researchers, 3 strategists, 2 reviewers and an editor join the 4 stages, all on the owner key', teamed.view.state === 'ready' && teamCount('/v1/responses') === 3 && teamCount('/v1/chat/completions') === 10 && teamCalls.every((l) => l.key_last_four === 'OWNR'), teamCalls)
+  check('agents: the finished plan is the repaired one', teamed.view.result?.phases[0].actions[0].text === 'Message 15 owners a week' && teamed.view.result.phases[0].actions.length === 2, teamed.view.result?.phases)
+  const teamRow = await row(teamed.token)
+  const spent = teamRow.usage.map((u: { stage: string; calls?: number; searches?: number }) => `${u.stage}:${u.calls ?? 1}:${u.searches ?? 0}`).join()
+  check('agents: every call and search is counted', spent === 'understand:1:0,scout:3:3,propose:3:0,focus:1:0,plan:1:0,critique:3:0,week:1:0', spent)
+  check('agents: their notes are not kept', JSON.stringify(teamRow.pending) === '{}', teamRow.pending)
+  await stub('/__reset')
+  await stub('/__delay', { chat_ms: 30 })
+  await call(teamed.token, 'correct', { corrections: { tone: 'Warm' }, update: true })
+  const reteamed = await until(teamed.token, (v) => v.state !== 'writing')
+  const updateCalls = await stubLog()
+  check('agents: an update asks the teams again but pays for no new searches', reteamed.state === 'ready' && updateCalls.length === 10 && updateCalls.every((l) => l.path === '/v1/chat/completions'), updateCalls.length)
+  await stub('/__gtm', { mode: 'nosearch' })
+  const unsearched = (await finished()).view
+  check('agents: search down still gives the strategy', unsearched.state === 'ready', unsearched.state)
+  await stub('/__gtm', { mode: 'lies' })
+  const tricked = (await finished()).view
+  check('agents: a broken repair keeps the draft plan, and invented claims stay out', tricked.state === 'ready' && tricked.result.phases[0].actions[0].text === 'Message 10 owners a week' && !/evil|9,000/.test(JSON.stringify(tricked.result)), tricked.result?.phases)
+  await stub('/__gtm', { mode: 'ok' })
+  // A service that is still on the old version does not ask for the new stages.
+  const { token: oldService } = await start()
+  await sql`update gtm_strategies set state = 'writing', reviewed = true, pending = '{"understand": {}}' where token_hash = ${await hash(oldService)}`
+  const { data: oldClaim } = await admin.rpc('gtm_claim', { p_token_hash: await hash(oldService) })
+  check('agents: a service on the old version keeps its old stages', oldClaim?.stage === 'focus', oldClaim?.stage)
+  await sql`update gtm_strategies set state = 'failed', lease_stage = null, lease_token = null, lease_until = null where token_hash = ${await hash(oldService)}`
+  await sql`update gtm_settings set agents = false`
 
   // ── Belongs to the account ──
   const { token: ownToken, view: ownView } = await finished()

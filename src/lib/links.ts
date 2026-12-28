@@ -10,4 +10,7 @@ export const PRIVACY_CONTACT_EMAIL = 'prashantnayak4444@yahoo.com'
 export const STRATEGY_OPEN = import.meta.env.DEV || !!import.meta.env.VITE_STRATEGY_URL
 export const START_LABEL = STRATEGY_OPEN ? 'Get my free GTM strategy' : 'Get started'
 
+/** The blog is static pages outside the HashRouter (scripts/blog.ts), so link to it with a plain <a>. */
+export const BLOG_URL = `${import.meta.env.BASE_URL}blog/`
+
 export const searchUrl = (text: string) => `https://www.google.com/search?q=${encodeURIComponent(text)}`

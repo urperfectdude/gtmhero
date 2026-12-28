@@ -8,7 +8,7 @@ const ALL_PARTS = [
   {
     label: 'Strategy',
     title: 'Who should you go after first?',
-    text: 'gtmhero reads your website and makes the choices for you: one priority customer, one or two channels, and what to leave alone for now.',
+    text: 'gtmhero reads your website and makes the choices for you: one priority customer, one or two channels, the tools to use and what to leave alone for now.',
     Sample: StrategySheet,
   },
   {

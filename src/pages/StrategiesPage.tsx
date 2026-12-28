@@ -3,11 +3,11 @@ import { Plus } from 'lucide-react'
 import { buttonClass } from '@/components/ui/button-styles'
 import { ErrorState, LoadingState } from '@/components/ui/states'
 import { ActionList, ActionRow } from '@/features/strategy/ActionList'
-import { strategyErrorText, useMyStrategies } from '@/features/strategy/queries'
+import { isUnfinished, strategyErrorText, useMyStrategies } from '@/features/strategy/queries'
 import type { StrategySummary } from '@/features/strategy/types'
 import { hostOf } from '@/lib/utils'
 
-const OPEN: Partial<Record<StrategySummary['state'], string>> = { ready: 'Open', review: 'Check details', questions: 'Continue', writing: 'See progress' }
+const OPEN: Partial<Record<StrategySummary['state'], string>> = { ready: 'Open', review: 'Finish setup', questions: 'Finish setup', writing: 'See progress' }
 
 /** Every strategy of this account, so none is ever lost behind the calendar. */
 export function StrategiesPage() {
@@ -44,7 +44,7 @@ export function StrategiesPage() {
                   {s.goal && `: ${s.goal}`}
                 </>
               }
-              note={new Date(s.created_at).toLocaleDateString([], { day: 'numeric', month: 'short' })}
+              note={isUnfinished(s) ? 'Not written yet' : new Date(s.created_at).toLocaleDateString([], { day: 'numeric', month: 'short' })}
               actions={
                 <Link to={`/strategy/${s.id}`} className={buttonClass({ variant: 'secondary', size: 'sm' })}>
                   {OPEN[s.state] ?? 'Open'}

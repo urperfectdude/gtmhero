@@ -3,6 +3,7 @@ import { ApiError } from '@/lib/api'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/auth/AuthProvider'
 import { forgetStrategy, lastStrategy, type PendingStart } from './storage'
+import { STRATEGY_OPEN } from '@/lib/links'
 import type { StrategyAnswers, StrategySummary, StrategyView } from './types'
 
 /** The strategy service on the droplet (worker/strategy), not a Supabase Edge Function. */
@@ -96,12 +97,15 @@ export function useDeleteStrategy(token: string) {
   })
 }
 
+/** Waiting for its owner: nothing is written until they check the details. */
+export const isUnfinished = (s: StrategySummary) => s.state === 'review' || s.state === 'questions'
+
 /** The member's strategies, newest first, on any device. */
-export function useMyStrategies() {
+export function useMyStrategies(wanted = true) {
   const { session } = useAuth()
   return useQuery({
     queryKey: ['my-strategies', session?.user.id],
-    enabled: !!session,
+    enabled: STRATEGY_OPEN && wanted && !!session,
     // One started in this browser before strategies belonged to accounts joins the list.
     queryFn: () => callStrategy<StrategySummary[]>(lastStrategy.get() ?? '', 'mine'),
     staleTime: 0,

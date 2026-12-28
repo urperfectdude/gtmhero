@@ -60,6 +60,14 @@ export function useGenerations(itemId: string | undefined) {
   })
 }
 
+/** Drafts the month brief from the business context. Saves nothing. */
+export function useSuggestBrief(month: string) {
+  return useMutation({
+    mutationFn: (notes: string) =>
+      invokeFunction<{ brief: string; frequency: number | null }>('suggest-brief', { month, notes }),
+  })
+}
+
 export function useGenerateCalendar(month: string) {
   const queryClient = useQueryClient()
   return useMutation({

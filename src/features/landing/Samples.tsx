@@ -1,6 +1,6 @@
 import { ArrowRight, Check, Pencil, X } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
-import { delay } from '@/lib/utils'
+import { cn, delay } from '@/lib/utils'
 
 // Work samples for the landing page. All of them are about one made-up business, a booking tool for
 // dog groomers, and the frame around them says so. Each plays its entrance once, when it mounts.
@@ -21,6 +21,43 @@ export function StrategySheet() {
         </div>
       ))}
     </dl>
+  )
+}
+
+/** Adds up the way visibilityScore does. */
+export function VisibilitySheet() {
+  const parts = [
+    { label: 'AI names you in 1 of 5 buyer questions', points: 8, of: 40 },
+    { label: 'Your site answers 2 of 5 buyer questions', points: 10, of: 25 },
+    { label: '3 of 4 AI search tools may read your site', points: 15, of: 20 },
+    { label: 'AI does not use your site as a source', points: 0, of: 15 },
+  ]
+  return (
+    <div className="p-5 sm:p-8">
+      <p className="font-heading text-5xl font-medium tracking-tight">
+        {parts.reduce((sum, p) => sum + p.points, 0)}
+        <span className="ml-2 text-base font-normal tracking-normal text-muted">out of 100</span>
+      </p>
+      <ul className="mt-6 space-y-4 text-sm">
+        {parts.map((p) => (
+          <li key={p.label}>
+            <div className="flex items-baseline justify-between gap-4">
+              <span>{p.label}</span>
+              <span className="shrink-0 text-muted tabular-nums">
+                {p.points} / {p.of}
+              </span>
+            </div>
+            <div aria-hidden="true" className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-sunk">
+              <div className="h-full rounded-full bg-accent" style={{ width: `${(p.points / p.of) * 100}%` }} />
+            </div>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-6 border-t border-line pt-5">
+        <p className="text-sm text-muted">Win this question first</p>
+        <p className="type-h3 mt-1 text-balance">“How can I stop no-shows at my grooming salon?”</p>
+      </div>
+    </div>
   )
 }
 
@@ -117,6 +154,90 @@ export function LearningNote() {
           ))}
         </ul>
       </div>
+    </div>
+  )
+}
+
+// ── Small pictures for the three steps ────────────────────────────────────────────────────────────
+
+const SHEET = 'w-full max-w-xs rounded-lg border border-line bg-white text-sm'
+
+export function SiteSample() {
+  return (
+    <div className="w-full max-w-xs space-y-3">
+      <div className="flex items-center justify-between rounded-lg border border-control bg-white py-1.5 pr-1.5 pl-3 text-sm">
+        pawbook.example
+        <span className="flex size-7 items-center justify-center rounded-md bg-ink text-white">
+          <ArrowRight className="size-3.5" />
+        </span>
+      </div>
+      <dl className={cn(SHEET, 'divide-y divide-line px-4')}>
+        {[
+          ['You sell', 'Booking by text message'],
+          ['You serve', 'Solo dog groomers'],
+        ].map(([term, text]) => (
+          <div key={term} className="flex items-center justify-between gap-3 py-2.5">
+            <div>
+              <dt className="text-xs text-muted">{term}</dt>
+              <dd className="font-medium">{text}</dd>
+            </div>
+            <Check className="size-4 shrink-0 text-ok" />
+          </div>
+        ))}
+      </dl>
+    </div>
+  )
+}
+
+export function WeekSample() {
+  const tasks = [
+    { text: 'List 10 local groomers', minutes: 30, done: true },
+    { text: 'Message each of them', minutes: 60 },
+    { text: 'Hold one call, take notes', minutes: 45 },
+  ]
+  return (
+    <div className={SHEET}>
+      <p className="flex items-baseline justify-between border-b border-line px-4 py-2.5">
+        <span className="font-medium">Do this week</span>
+        <span className="text-xs text-muted">1 of 3 done</span>
+      </p>
+      <ul className="divide-y divide-line px-4">
+        {tasks.map((t) => (
+          <li key={t.text} className="flex items-center gap-2.5 py-2.5">
+            <span className={cn('flex size-4 shrink-0 items-center justify-center rounded border', t.done ? 'border-ink bg-ink text-white' : 'border-control')}>
+              {t.done && <Check className="size-3" />}
+            </span>
+            <span className={cn('flex-1', t.done && 'text-muted line-through')}>{t.text}</span>
+            <span className="text-xs whitespace-nowrap text-muted">{t.minutes} min</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+/** Four weeks, three posts a week. */
+export function MonthSample() {
+  return (
+    <div className={cn(SHEET, 'p-4')}>
+      <p className="flex items-baseline justify-between">
+        <span className="font-medium">Your month</span>
+        <span className="text-xs text-muted">12 posts</span>
+      </p>
+      <div className="mt-3 grid grid-cols-7 gap-1.5">
+        {Array.from({ length: 28 }, (_, i) => (
+          <span key={i} className={cn('h-7 rounded', [0, 2, 4].includes(i % 7) ? (i < 5 ? 'bg-accent' : 'bg-accent-100') : 'bg-sunk')} />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+export function PostSample() {
+  return (
+    <div className="flex aspect-[4/5] h-full flex-col justify-between rounded-md bg-accent p-4">
+      <p className="type-h3">No-shows cost you Saturdays.</p>
+      <Check className="size-5" />
     </div>
   )
 }

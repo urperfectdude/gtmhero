@@ -68,8 +68,8 @@ export function PrivacyPage() {
           <ul className="list-disc space-y-2 pl-5">
             <li>
               <strong className="font-medium text-ink">OpenAI</strong> receives your website's public text and your answers to write the
-              strategy. It also searches the web for questions your buyers might ask, and for tools, alternatives and places that fit your
-              business. Those questions do not contain your company's name. We then open some of the pages it finds to check them.
+              strategy. It also searches the web for questions your buyers might ask, and for customers, sales
+              channels, tools, alternatives and places that fit your business. Those questions do not contain your company's name. We then open some of the pages it finds to check them.
             </li>
             <li>
               <strong className="font-medium text-ink">Supabase</strong> stores the data and runs the service.

@@ -98,6 +98,8 @@ function StrategyByToken({ token }: { token: string }) {
     )
   }
 
+  // Nothing to delete while it is still being made. A failed or refused one can go.
+  const ended = view.state === 'failed' || view.state === 'refused'
   if (view.result) return <StrategyDocument token={token} view={view} result={view.result} />
   return (
     <>
@@ -105,9 +107,10 @@ function StrategyByToken({ token }: { token: string }) {
       <div className={cn('mx-auto mt-8 flex flex-wrap items-center justify-between gap-4', view.state === 'questions' ? 'max-w-4xl' : 'max-w-2xl')}>
         <p className="text-sm text-body">
           Your website and answers are kept until{' '}
-          {new Date(view.expires_at).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' })}, or until you delete them.
+          {new Date(view.expires_at).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' })}
+          {ended ? ', or until you delete them.' : '. You can delete them once your strategy is ready.'}
         </p>
-        <DeleteStrategy token={token} />
+        {ended && <DeleteStrategy token={token} label="Delete my answers" />}
       </div>
     </>
   )

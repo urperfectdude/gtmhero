@@ -8,7 +8,7 @@ import { useCurrentContextVersionId } from '@/features/onboarding/queries'
 import { OnboardingReview } from '@/features/onboarding/OnboardingReview'
 import { OnboardingShell } from '@/features/onboarding/OnboardingShell'
 import { StartForm } from '@/features/strategy/StartForm'
-import { strategyErrorCode, useStrategy } from '@/features/strategy/queries'
+import { isUnfinished, strategyErrorCode, useMyStrategies, useStrategy } from '@/features/strategy/queries'
 import { clearPending, pendingFor } from '@/features/strategy/pending'
 import { carriedStrategy, lastStrategy, monthGoal } from '@/features/strategy/storage'
 import { STRATEGY_OPEN } from '@/lib/links'
@@ -68,7 +68,13 @@ function Onboarding({ email, website: entered, goal, onDone }: { email: string; 
   const website = entered ?? (location.state as { website?: string } | null)?.website
   const [carriedToken] = useState(() => carriedStrategy.get())
   // A strategy made in this browser fills in the review even when they came here another way.
-  const [token, setToken] = useState(() => carriedToken ?? (website ? null : lastStrategy.get()))
+  const [localToken, setToken] = useState(() => carriedToken ?? (website ? null : lastStrategy.get()))
+  // Nothing in this browser: they may have stopped at the review on another device. Only a help, so
+  // when the list cannot be loaded they are asked for their website as usual.
+  const lookUp = STRATEGY_OPEN && !localToken && !website
+  const mine = useMyStrategies(lookUp)
+  const own = lookUp ? (mine.data?.find(isUnfinished) ?? mine.data?.[0]) : undefined
+  const token = localToken ?? own?.id ?? null
   const strategy = useStrategy(token)
   const view = strategy.data
   const carried = useMemo(() => (view?.result ? toContext({ ...view, result: view.result }) : undefined), [view])
@@ -79,8 +85,9 @@ function Onboarding({ email, website: entered, goal, onDone }: { email: string; 
     if (gone) carriedStrategy.set(null)
   }, [gone])
 
+  if (lookUp && mine.isLoading) return <LoadingState fullScreen />
   // Still being written, or waiting for this very review.
-  if (token && (view?.state === 'writing' || view?.state === 'review')) return <Navigate to={`/strategy/${token}`} replace />
+  if (token && (view?.state === 'writing' || view?.state === 'review' || (own && isUnfinished(own)))) return <Navigate to={`/strategy/${token}`} replace />
   if (token && !gone && !carried) {
     if (!strategy.isError && strategy.fetchStatus !== 'paused') return <LoadingState fullScreen label="Loading your strategy…" />
     // One they did not ask for is only a help, so it never stands in the way.

@@ -151,7 +151,7 @@ export function visibilityScore({ recommend, site, trust }: SearchReport): { sco
   return { score: Math.round((earned / possible) * 100), parts: parts.map(({ label, share, of }) => ({ label, points: Math.round(share * of), of })) }
 }
 
-export type Stage = 'crawl' | 'understand' | 'focus' | 'search' | 'report' | 'research' | 'compare' | 'plan' | 'week'
+export type Stage = 'crawl' | 'understand' | 'scout' | 'propose' | 'focus' | 'search' | 'report' | 'research' | 'compare' | 'plan' | 'critique' | 'week'
 
 /** What the page gets for a valid private link. */
 export interface StrategyView {

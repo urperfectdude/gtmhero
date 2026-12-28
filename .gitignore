@@ -10,6 +10,8 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+# Generated from content/blog by scripts/blog.ts
+/blog
 *.local
 
 # Editor directories and files

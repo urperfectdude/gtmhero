@@ -9,8 +9,9 @@ import { OpenAIKeyGateBanner } from '@/components/ui/openai-key-gate-banner'
 import { isNoOpenAIKeyError } from '@/lib/aiGate'
 import { Choice } from '@/components/ui/choice'
 import { Notice } from '@/components/ui/notice'
+import { cn } from '@/lib/utils'
 import { monthGoal } from '@/features/strategy/storage'
-import { useGenerateCalendar } from './queries'
+import { useGenerateCalendar, useSuggestBrief } from './queries'
 
 const PLANNING_LABELS: Record<string, string> = {
   product_launches: 'Launches',
@@ -49,16 +50,40 @@ export function MonthWizard({
 }) {
   const [brief, setBrief] = useState('')
   const [frequency, setFrequency] = useState(3)
+  const [before, setBefore] = useState<{ brief: string; frequency: number } | null>(null)
   const generate = useGenerateCalendar(month)
+  const suggest = useSuggestBrief(month)
+  const error = generate.error ?? suggest.error
 
   useEffect(() => {
     if (!open) return
     setBrief(briefFromCalendar(calendar) || monthGoal.get())
     setFrequency(calendar?.frequency ?? 3)
+    setBefore(null)
+    suggest.reset() // an answer still on its way must not land in a reopened form
   }, [open, calendar?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  function fill() {
+    generate.reset()
+    suggest.mutate(brief, {
+      onSuccess: (s) => {
+        setBefore({ brief, frequency })
+        setBrief(s.brief)
+        if (s.frequency) setFrequency(s.frequency)
+      },
+    })
+  }
+
+  function undo() {
+    if (!before) return
+    setBrief(before.brief)
+    setFrequency(before.frequency)
+    setBefore(null)
+  }
 
   function submit(e: React.FormEvent) {
     e.preventDefault()
+    suggest.reset()
     generate.mutate(
       { goal: brief.trim(), frequency, themes: [], notes: '', planningInputs: {} },
       {
@@ -75,6 +100,7 @@ export function MonthWizard({
   return (
     <Dialog open={open} onClose={onClose} title={`Plan ${monthLabel}`}>
       <form onSubmit={submit} className="space-y-4">
+        <div>
         <FieldGroup
           label="What's happening this month?"
           optional
@@ -84,10 +110,31 @@ export function MonthWizard({
             data-autofocus
             rows={4}
             value={brief}
+            readOnly={suggest.isPending}
             onChange={(e) => setBrief(e.target.value)}
             placeholder="e.g. Launching v2 on the 15th, 20% off for Black Friday, want 50 demo signups. Avoid competitor names."
           />
         </FieldGroup>
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={fill}
+            disabled={suggest.isPending || generate.isPending}
+            className="inline-flex items-center gap-1.5 rounded-full border border-accent bg-accent-50 px-3 py-1 text-xs font-medium text-ink transition-[background-color,scale] duration-150 hover:bg-accent-100 active:scale-95 disabled:cursor-not-allowed disabled:opacity-60 pointer-coarse:min-h-11"
+          >
+            <Sparkles className={cn('size-3.5 text-accent-ink', suggest.isPending && 'animate-pulse')} aria-hidden="true" />
+            {suggest.isPending ? 'Analysing your business…' : brief.trim() ? 'Improve with AI' : 'Fill with AI'}
+          </button>
+          {before && !suggest.isPending && (
+            <Button type="button" variant="link" size="sm" onClick={undo}>
+              Undo
+            </Button>
+          )}
+          <span role="status" className="sr-only">
+            {before && !suggest.isPending ? 'Filled in from your business context. Check it before you continue.' : ''}
+          </span>
+        </div>
+        </div>
 
         <FieldGroup label="Posts per week" group>
           <div className="grid grid-cols-7 gap-1.5">
@@ -105,18 +152,18 @@ export function MonthWizard({
             links. Queued wireframe drafts and graphics for the current posts will be canceled.
           </Notice>
         )}
-        {generate.isError &&
-          (isNoOpenAIKeyError(generate.error) ? (
+        {error &&
+          (isNoOpenAIKeyError(error) ? (
             <OpenAIKeyGateBanner />
           ) : (
-            <Notice tone="danger">{generate.error.message}</Notice>
+            <Notice tone="danger">{error.message}</Notice>
           ))}
 
         <div className="flex flex-wrap justify-end gap-3">
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" loading={generate.isPending}>
+          <Button type="submit" loading={generate.isPending} disabled={suggest.isPending}>
             <Sparkles className="size-4" />
             {generate.isPending ? 'Generating calendar…' : 'Generate month calendar'}
           </Button>

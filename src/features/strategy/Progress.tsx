@@ -5,12 +5,15 @@ import type { Stage } from './types'
 // Real stages, in order. "Reading" covers fetching the pages and pulling the facts out of them.
 const STEPS: { label: string; stages: Stage[] }[] = [
   { label: 'Reading your site', stages: ['crawl', 'understand'] },
-  { label: 'Choosing your focus', stages: ['focus'] },
+  { label: 'Three researchers are studying your market', stages: ['scout'] },
+  { label: 'Three strategists are proposing plans', stages: ['propose'] },
+  { label: 'The lead strategist is choosing your focus', stages: ['focus'] },
   { label: 'Asking AI about your market', stages: ['search'] },
   { label: 'Writing your AI search report', stages: ['report'] },
   { label: 'Researching tools, rivals and places', stages: ['research'] },
   { label: 'Comparing what we found', stages: ['compare'] },
   { label: 'Planning your 90 days', stages: ['plan'] },
+  { label: 'Two reviewers are testing the plan', stages: ['critique'] },
   { label: 'Writing your first week', stages: ['week'] },
 ]
 

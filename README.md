@@ -127,6 +127,8 @@ Locally: put `GTM_STRATEGY_OPENAI_KEY` and `GTM_HASH_SECRET` in `worker/.env.loc
 Limits and an off switch are in the `gtm_settings` table. `search_report` there switches off only the AI search report, which
 adds about five paid web searches to each strategy (`gtm_daily.searches` counts them).
 `research` switches off the live comparison of tools, alternatives and places, which asks six more questions with web search.
+`agents` switches off the teams of agents (researchers, strategists, reviewers and an editor), which add three questions with web
+search and six other AI calls to each strategy. One agent then makes each decision.
 `chat_limit` is the number of plan chat messages per strategy (20, one AI call each, 0 switches the chat off).
 
 ## Local development
@@ -164,7 +166,7 @@ the local stack (see the header of `worker/dev/smoke.ts`).
 - `src/features/onboarding` — onboarding wizard, gate query, website-extraction invocation
 - `src/features/settings` — OpenAI key status/save/remove queries (BYOK)
 - `supabase/migrations` — schema + RLS + `post-media` storage bucket + Vault-backed `openai_keys`
-- `supabase/functions` — `generate-calendar`, `generate-wireframe`, `generate-carousel`,
+- `supabase/functions` — `generate-calendar`, `suggest-brief`, `generate-wireframe`, `generate-carousel`,
   `update-context`, `extract-website`, `analyze-csv-import`, `save-openai-key`; shared code in
   `_shared/` (including `wireframeCore.ts` / `imageCore.ts`, also used by the worker)
 - `worker` — the Deno generation worker (job queue processing, Dockerfile, compose service,

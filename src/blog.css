@@ -1,0 +1,33 @@
+@import "./index.css";
+
+/* Article text. The markup comes from Markdown (scripts/blog.ts), so it is styled by element. */
+.post {
+  font-size: 1.0625rem;
+  line-height: 1.7;
+
+  & > * + * { margin-top: 1.25em; }
+  & h2 { @apply type-h2; margin-top: 2em; text-wrap: balance; }
+  & h2 + * { margin-top: 0.75em; }
+  & p, & li { text-wrap: pretty; }
+  & strong { font-weight: 600; }
+  & ul, & ol { padding-left: 1.4em; }
+  & ul { list-style: disc; }
+  & ol { list-style: decimal; }
+  & li + li { margin-top: 0.5em; }
+  & li::marker { color: var(--color-muted); }
+  & blockquote { @apply type-h3; border-left: 3px solid var(--color-accent); padding-left: 1rem; }
+  & a { text-decoration: underline; text-decoration-color: var(--color-control); text-underline-offset: 4px; }
+  & a:hover { text-decoration-color: currentColor; }
+  & sup { line-height: 0; font-size: 0.7em; }
+  & sup a { padding: 0.4em 0.25em; color: var(--color-accent-ink); text-decoration: none; }
+  & :is(sup a, li):target { background: var(--color-accent-100); border-radius: 3px; }
+
+  & .post-table { overflow-x: auto; }
+  & table { width: 100%; border-collapse: collapse; font-size: 0.9375rem; line-height: 1.5; font-variant-numeric: tabular-nums; }
+  & th { text-align: left; font-weight: 600; }
+  & :is(th, td) { padding: 0.6rem 1rem 0.6rem 0; border-bottom: 1px solid var(--color-line); vertical-align: top; }
+
+  & .references { margin-top: 3.5rem; border-top: 1px solid var(--color-line); padding-top: 1.5rem; font-size: 0.9375rem; line-height: 1.6; color: var(--color-body); }
+  & .references h2 { @apply type-h3; margin: 0 0 0.75rem; color: var(--color-ink); }
+  & .references a { color: var(--color-ink); overflow-wrap: anywhere; }
+}

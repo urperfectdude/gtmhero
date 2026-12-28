@@ -67,7 +67,7 @@ policy exists; all writes go through security-definer RPCs). Three RPCs
 functions to `anon`/`authenticated` by default — a bare `revoke ... from public` does **not**
 undo that; must explicitly revoke from `public, anon, authenticated`). The `save-openai-key` Edge
 Function is the only caller of `set_openai_key`/`remove_openai_key`, after one validation
-`GET /v1/models` call. Every AI-calling function (`generate-calendar`, `generate-wireframe`,
+`GET /v1/models` call. Every AI-calling function (`generate-calendar`, `suggest-brief`, `generate-wireframe`,
 `generate-carousel`, `update-context`, `extract-website`, `analyze-csv-import`) and every worker
 job calls `resolveOpenAIKey(admin, user.id)`
 (`_shared/keys.ts`) right after its ownership check and passes the returned key as `chatJSON`/
@@ -151,6 +151,11 @@ which throws `ApiError` (carries `.code`, e.g. `'no_openai_key'`) instead of a p
 
 ## Conventions and gotchas
 
+- Blog: one Markdown file per post in `content/blog/` (header: title, description, date). `scripts/blog.ts`,
+  a Vite plugin, turns them into static pages at `/blog/<slug>/` plus `sitemap.xml`, outside the HashRouter
+  so search engines can index them (`blog/` is generated and gitignored; styles in `src/blog.css`). Cite with
+  `[^1]` and list `[^1]: [Title](url). Author, date.` at the end: the build fails on a missing or unused
+  reference and on em or en dashes. Only cite pages you have opened, and say when a point is our own reading.
 - Routing is **HashRouter** (GitHub Pages has no SPA fallback). Vite `base` comes from
   `VITE_BASE_PATH` (set by CI to `/<repo>/`).
 - `calendar_items.scheduled_at` is `timestamp` **without** time zone on purpose — posting times

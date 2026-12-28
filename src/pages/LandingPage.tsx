@@ -6,10 +6,10 @@ import { Button } from '@/components/ui/button'
 import { Logo } from '@/components/ui/logo'
 import { HeroCells } from '@/features/landing/HeroCells'
 import { BookCallLink } from '@/features/landing/BookCallLink'
-import { ReviewNote } from '@/features/landing/Samples'
+import { MonthSample, PostSample, ReviewNote, SiteSample, VisibilitySheet, WeekSample } from '@/features/landing/Samples'
 import { Showcase } from '@/features/landing/Showcase'
 import { StartForm } from '@/features/strategy/StartForm'
-import { START_LABEL, STRATEGY_OPEN } from '@/lib/links'
+import { BLOG_URL, START_LABEL, STRATEGY_OPEN } from '@/lib/links'
 import { cn, delay, goToSection } from '@/lib/utils'
 
 const NAV = [
@@ -20,13 +20,23 @@ const NAV = [
 ]
 
 const STEPS = STRATEGY_OPEN ? [
-  { title: 'Enter your website.', body: 'gtmhero reads it and learns what you sell and who you serve.' },
-  { title: 'Get your strategy.', body: 'Create a free account, check your details and get the tools to use, a 90-day plan and your first week laid out.' },
-  { title: 'Create your content.', body: 'Plan the month and make the graphics in the same place.' },
+  { title: 'Enter your website', body: 'gtmhero reads it and works out what you sell and who you serve. You check it and correct anything.', Sample: SiteSample },
+  { title: 'Get your strategy', body: 'Create a free account and get your first week as a to-do list, with messages to send and a plan for 90 days.', Sample: WeekSample },
+  { title: 'Create your content', body: 'Turn the strategy into a month of posts, then into graphics you can download.', Sample: MonthSample },
 ] : [
-  { title: 'Enter your website.', body: 'Say what you want to achieve, create a free account and tell us what you sell and who you serve.' },
-  { title: 'Plan your month.', body: 'Choose how often you want to post, and get a month of ideas.' },
-  { title: 'Make your posts.', body: 'Approve a wireframe, get the finished graphic and download it.' },
+  { title: 'Enter your website', body: 'Say what you want to achieve, create a free account and tell us what you sell and who you serve.', Sample: SiteSample },
+  { title: 'Plan your month', body: 'Choose how often you want to post, and get a month of ideas.', Sample: MonthSample },
+  { title: 'Make your posts', body: 'Approve a wireframe, get the finished graphic and download it.', Sample: PostSample },
+]
+
+const AI_SHOWS = ['Who AI names instead of you.', 'Which pages to fix, with the new wording.', 'Where to get listed so AI can find you.']
+
+/** The agents behind each strategy (worker/strategy/agents.ts), one square each. */
+const TEAM = [
+  { size: 3, title: 'Researchers', body: 'Search the web for who buys, what they use today and how similar companies found their first customers.' },
+  { size: 3, title: 'Strategists', body: 'Each argues for a different way to win: direct contact, partners or being found.' },
+  { size: 1, title: 'Lead', body: 'Weighs the proposals against your time and budget, and commits to one direction.' },
+  { size: 3, title: 'Reviewers', body: 'Two look for what would make the plan fail. An editor repairs it before you see it.' },
 ]
 
 const EXPERTS_DO = ['Own your strategy.', 'Post the content.', 'Analyse what works.', 'Decide what to change.']
@@ -83,10 +93,10 @@ const STRATEGY_QUESTIONS = ['Is the free strategy really free?', 'How do you cho
 const SHOWN_QUESTIONS = STRATEGY_OPEN ? QUESTIONS : QUESTIONS.filter(({ q }) => !STRATEGY_QUESTIONS.includes(q))
 
 const START_FORM = 'start-form'
-const SECTION = 'mx-auto max-w-6xl px-4 py-20 lg:py-28'
+const SECTION = 'mx-auto max-w-6xl px-4 py-16 lg:py-24'
 
 /** Fades content up once it scrolls into view. Never hides it when motion is reduced. */
-function Reveal({ children, wait = 0 }: { children: React.ReactNode; wait?: number }) {
+function Reveal({ children, wait = 0, className }: { children: React.ReactNode; wait?: number; className?: string }) {
   const ref = useRef<HTMLDivElement>(null)
   const [shown, setShown] = useState(false)
   useEffect(() => {
@@ -108,6 +118,7 @@ function Reveal({ children, wait = 0 }: { children: React.ReactNode; wait?: numb
       className={cn(
         'transition duration-700 ease-out motion-reduce:translate-y-0 motion-reduce:opacity-100 print:translate-y-0 print:opacity-100',
         !shown && 'translate-y-5 opacity-0',
+        className,
       )}
     >
       {children}
@@ -142,6 +153,9 @@ export function LandingPage() {
                 {n.label}
               </button>
             ))}
+            <a href={BLOG_URL} className="draw rounded-sm px-1 py-2 text-sm text-ink">
+              Blog
+            </a>
           </nav>
           <div className="flex items-center gap-1 sm:gap-3">
             <Link to="/login" className="draw mx-1 rounded-sm py-2 text-sm whitespace-nowrap sm:mx-2 text-ink">
@@ -180,7 +194,7 @@ export function LandingPage() {
         <section className={SECTION}>
           <Reveal>
             <h2 id="product" tabIndex={-1} className="type-h1 mb-12 max-w-2xl scroll-mt-28 text-balance outline-none lg:mb-16">
-              From your website to finished posts.
+              {STRATEGY_OPEN ? 'Know who to win, what to say and what to post.' : 'From your website to finished posts.'}
             </h2>
           </Reveal>
           <Reveal wait={100}>
@@ -188,28 +202,98 @@ export function LandingPage() {
           </Reveal>
         </section>
 
+        {STRATEGY_OPEN && (
+          <section className={cn(SECTION, 'grid gap-12 lg:grid-cols-2 lg:items-center lg:gap-16')}>
+            <Reveal>
+              <p className="text-sm text-muted">AI visibility</p>
+              <h2 className="type-h1 mt-2 text-balance">When buyers ask AI, does it name you?</h2>
+              <p className="mt-5 max-w-lg text-pretty text-body sm:text-lg">
+                Your free strategy asks AI five questions your buyers might ask, scores how visible you are and tells you what to do next.
+              </p>
+              <ul className="mt-6 space-y-3">
+                {AI_SHOWS.map((item) => (
+                  <li key={item} className="flex items-center gap-3">
+                    <Check className="size-4 shrink-0 text-accent-ink" aria-hidden="true" />
+                    {item}
+                  </li>
+                ))}
+              </ul>
+              <Button type="button" size="lg" className="mt-8" onClick={goToStart}>
+                Check my AI visibility
+              </Button>
+            </Reveal>
+            <Reveal wait={120}>
+              <figure className="panel overflow-clip border border-line bg-white">
+                <figcaption className="flex items-center justify-between border-b border-line px-5 py-3 text-sm text-muted sm:px-8">
+                  <span className="font-medium text-ink">AI visibility</span>
+                  Example, made-up business
+                </figcaption>
+                <VisibilitySheet />
+              </figure>
+            </Reveal>
+          </section>
+        )}
+
+        {STRATEGY_OPEN && (
+          <section className="bg-band">
+            <div className={SECTION}>
+              <Reveal>
+                <h2 className="type-h1 max-w-2xl text-balance">A team of AI agents, not one prompt.</h2>
+                <p className="mt-5 max-w-xl text-pretty text-body sm:text-lg">
+                  Ten agents research, argue and check each other's work, so your plan has been challenged before you read it.
+                </p>
+              </Reveal>
+              <ol className="mt-12 grid gap-10 sm:grid-cols-2 lg:mt-16 lg:grid-cols-4 lg:gap-8">
+                {TEAM.map((t, i) => (
+                  <li key={t.title}>
+                    <Reveal wait={i * 120}>
+                      <span className="flex gap-1.5" aria-hidden="true">
+                        {Array.from({ length: t.size }, (_, n) => (
+                          <span key={n} className={cn('size-8 rounded-md border', t.size === 1 ? 'border-accent bg-accent' : 'border-control/50 bg-white')} />
+                        ))}
+                      </span>
+                      <h3 className="type-h2 mt-5">{t.title}</h3>
+                      <p className="mt-2 max-w-sm text-body">{t.body}</p>
+                    </Reveal>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </section>
+        )}
+
         <section className={SECTION}>
           <Reveal>
-            <h2 id="how-it-works" tabIndex={-1} className="type-h1 scroll-mt-28 text-balance outline-none">
-              Live in three steps.
-            </h2>
+            <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-6">
+              <h2 id="how-it-works" tabIndex={-1} className="type-h1 max-w-xl scroll-mt-28 text-balance outline-none">
+                {STRATEGY_OPEN ? 'Start with a website. Leave with a plan.' : 'Live in three steps.'}
+              </h2>
+              <Button type="button" size="lg" onClick={goToStart}>
+                {START_LABEL}
+              </Button>
+            </div>
           </Reveal>
-          <ol className="mt-12 grid gap-10 md:grid-cols-3 md:gap-12 lg:mt-16">
-            {STEPS.map((step, i) => (
-              <li key={step.title}>
-                <Reveal wait={i * 140}>
-                  <span className="type-h3 flex size-10 items-center justify-center rounded-full bg-accent tabular-nums">{i + 1}</span>
-                  <h3 className="type-h2 mt-5">{step.title}</h3>
-                  <p className="mt-2 max-w-sm text-body">{step.body}</p>
+          <ol className="mt-10 grid gap-6 lg:mt-14 lg:grid-cols-3">
+            {STEPS.map(({ title, body, Sample }, i) => (
+              <li key={title}>
+                <Reveal wait={i * 140} className="h-full">
+                  <div className="panel flex h-full flex-col overflow-clip border border-line bg-white max-lg:sm:flex-row">
+                    {/* A picture of the step. The text below says the same. */}
+                    <div aria-hidden="true" className="flex h-64 items-center justify-center border-line bg-band p-6 max-lg:sm:w-1/2 max-lg:sm:border-r max-sm:border-b lg:border-b">
+                      <Sample />
+                    </div>
+                    <div className="p-6 max-lg:sm:w-1/2 max-lg:sm:self-center">
+                      <h3 className="type-h2 flex items-center gap-3">
+                        <span className="type-h3 flex size-8 shrink-0 items-center justify-center rounded-md bg-accent tabular-nums">{i + 1}</span>
+                        {title}
+                      </h3>
+                      <p className="mt-3 text-pretty text-body">{body}</p>
+                    </div>
+                  </div>
                 </Reveal>
               </li>
             ))}
           </ol>
-          <div className="mt-12 flex flex-wrap items-center gap-x-5 gap-y-3">
-            <Button type="button" size="lg" onClick={goToStart}>
-              {START_LABEL}
-            </Button>
-          </div>
         </section>
 
         <section className={cn(SECTION, 'grid gap-12 lg:grid-cols-2 lg:items-center lg:gap-16')}>
@@ -284,6 +368,9 @@ export function LandingPage() {
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-8 gap-y-4 px-4 py-8 text-sm text-body">
           <Logo />
           <div className="flex gap-6">
+            <a href={BLOG_URL} className="underline-offset-4 hover:text-ink hover:underline">
+              Blog
+            </a>
             <Link to="/login" className="underline-offset-4 hover:text-ink hover:underline">
               Log in
             </Link>
