@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button'
 import { hostOf } from '@/lib/utils'
 import { ActionList, ActionRow, OpenLink } from './ActionList'
 import { CopyButton } from './CopyButton'
-import type { SearchReport } from './types'
+import { type SearchReport, visibilityScore } from './types'
 
 function TextLink({ url, children }: { url: string; children?: React.ReactNode }) {
   if (!/^https?:\/\//i.test(url)) return <>{children ?? url}</>
@@ -16,6 +16,38 @@ function TextLink({ url, children }: { url: string; children?: React.ReactNode }
 
 const quote = 'border-l-2 border-line pl-3 whitespace-pre-wrap'
 
+/** The score, and the four counts it is made of. */
+function Score({ report }: { report: SearchReport }) {
+  const result = visibilityScore(report)
+  if (!result) return null
+  return (
+    <div className="mb-3 grid items-center gap-x-10 gap-y-5 rounded-xl border border-line bg-white p-5 sm:grid-cols-[auto_1fr] print:break-inside-avoid">
+      <div>
+        <p className="text-sm text-muted">AI visibility score</p>
+        <p className="mt-1 font-heading text-5xl font-medium tracking-tight">
+          {result.score}
+          <span className="ml-1.5 text-base font-normal tracking-normal text-muted">out of 100</span>
+        </p>
+      </div>
+      <ul className="space-y-3 text-sm">
+        {result.parts.map((p) => (
+          <li key={p.label}>
+            <div className="flex items-baseline justify-between gap-4">
+              <span className="text-ink">{p.label}</span>
+              <span className="shrink-0 text-muted tabular-nums">
+                {p.points} / {p.of}
+              </span>
+            </div>
+            <div aria-hidden="true" className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-sunk print:border print:border-line">
+              <div className="h-full rounded-full bg-ink" style={{ width: `${(p.points / p.of) * 100}%` }} />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 /** What to do about AI search, one line each. The findings behind it open from the first and last row. */
 export function SearchReportSection({ report, onCreate }: { report: SearchReport; onCreate: (about?: string) => void }) {
   const { recommend, site, trust } = report
@@ -25,12 +57,12 @@ export function SearchReportSection({ report, onCreate }: { report: SearchReport
   const date = new Date(`${report.checked_on}T00:00:00`).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' })
 
   return (
-    <ActionList title="Get recommended by AI">
+    <ActionList title="Get recommended by AI" before={<Score report={report} />}>
       {[
         recommend && (
           <ActionRow
             key="answers"
-            text={named ? `AI named you in ${named} of ${total} buyer questions.` : `AI did not name you in any of ${total} buyer questions.`}
+            text={named === total ? `See the ${total} questions we asked AI.` : `See who AI named instead of you.`}
             moreLabel="See answers"
             more={
               <ul className="space-y-3">
@@ -158,6 +190,7 @@ export function SearchReportSection({ report, onCreate }: { report: SearchReport
                   Your robots.txt: {site.bots.map((b) => `${b.used_by.split(',')[0]} ${b.allowed ? 'allowed' : b.allowed === null ? 'not known' : 'blocked'}`).join(', ')}.
                 </p>
               )}
+              <p>The score is our own measure of the four counts above, not an industry standard. Compare it with your next one, not with other tools.</p>
               <p>
                 These are OpenAI's answers with web search on {date}, looking for {report.name}. Answers change, and other AIs can differ. Nobody can promise that AI will
                 recommend you.

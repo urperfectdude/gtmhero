@@ -9,7 +9,7 @@ import { type Brief, factsBlock, inert, RULES } from './prompts.ts'
 import { type Answered, counted, names, STAGE_MS, type Usage, withRetry } from './report.ts'
 import { MONTHLY_BUDGETS, type Research } from './shape.ts'
 
-type Topic = { kind: 'tools'; job: string } | { kind: 'rivals' | 'places' }
+type Topic = { kind: 'tools'; job: string } | { kind: 'rivals' | 'places' | 'listings' }
 export interface ResearchPart {
   answers: (Answered & { topic: Topic })[]
 }
@@ -24,7 +24,7 @@ const FALLBACK_JOBS = [
   { job: 'Keep track of replies', question: 'Which simple tools are best for a small team to track sales conversations and follow-ups?' },
 ]
 
-/** One search per tool job, one for the alternatives and one for places. */
+/** One search per tool job, one for the alternatives, one for places and one for where to be listed. */
 export function researchQuestions({ understood }: UnderstandPart, focus: FocusPart): { topic: Topic; question: string }[] {
   const jobs = focus.tool_jobs?.length ? focus.tool_jobs : FALLBACK_JOBS
   // The privacy page promises that searches never carry the company's name.
@@ -43,6 +43,10 @@ export function researchQuestions({ understood }: UnderstandPart, focus: FocusPa
     {
       topic: { kind: 'places' as const },
       question: `Where can I reach ${focus.segment.name}? Name 5 active places that exist today, such as communities, directories, newsletters or events, each with its web address, and how a newcomer can take part by its rules.`,
+    },
+    {
+      topic: { kind: 'listings' as const },
+      question: `Where should a business that offers this get listed so that ${focus.segment.name} and AI assistants find it: ${understood.offerings.text}?${understood.industry.text ? ` Industry: ${understood.industry.text}.` : ''} Look at launch sites (such as Product Hunt), review sites (such as G2, Capterra, Clutch or Trustpilot), general directories (such as Crunchbase or Google Business Profile), marketplaces and partner directories of the platforms it works with, and directories of its own industry and country. Name the 8 that fit best and accept this kind of business today. For each give the name, the address of the page to submit or sign up on, what kind of site it is, whether a basic listing is free, and what is needed to get listed. Leave out any that do not accept this kind of business.`,
     },
   ]
   return questions.map((q) => ({ ...q, question: anonymous(q.question) }))
@@ -65,7 +69,9 @@ Addresses are allowed in "website" only: copy it exactly as the answer gives it,
 Return JSON:
 {"tools": [one per TOOLS answer: {"answer": <answer number>, "options": [2 or 3 of {"name": "...", "website": "...", "best_for": "at most 8 words", "price": "lowest price, at most 8 words", "free": true if it has a free plan, false if not, "limit": "main drawback, at most 10 words"}], "pick": <number of the option this business should use>, "why": "one sentence that compares it with the others, tied to this business, its time and its money"}],
 "rivals": [up to 3 from the RIVALS answer: {"name": "...", "website": "...", "price": "at most 8 words", "strength": "what it does well, one short sentence", "angle": "how this business can win against it, at most 12 words, starting with a verb"}],
-"places": [3 to 5 from the PLACES answer: {"name": "...", "website": "...", "how": "what to do there first, at most 14 words, starting with a verb"}]}
+"places": [3 to 5 from the PLACES answer: {"name": "...", "website": "...", "how": "what to do there first, at most 14 words, starting with a verb"}],
+"listings": [5 to 8 from the LISTINGS answer, most useful first, only sites that accept this kind of business: {"name": "...", "website": "...", "kind": "such as Launch site, Review site, Directory or Partner directory", "free": true if a basic listing is free, false if not, null if the answer does not say, "why": "why this site matters for this business, one short sentence", "how": "what to do to get listed, at most 14 words, starting with a verb"}],
+"listing_copy": {"tagline": "what it is and for whom, at most 60 characters", "description": "ready to paste in any listing, 40 to 70 words, only stated facts"}}
 Never list this business itself.`
 
 /** Whether every number in a price really is in the answer it came from. */
@@ -93,10 +99,12 @@ export async function confirmUrl(name: string, website: string, answer: Pick<Ans
   url.protocol = 'https:'
   url.search = ''
   url.hash = ''
+  // A page address nobody gave is not trusted, only the site it is on.
+  if (!cited && url.pathname !== '/' && !answer.text.toLowerCase().includes(`${host}${url.pathname.replace(/\/$/, '').toLowerCase()}`)) url.pathname = '/'
   const label = normalize(host.split('.').slice(0, -1).join(''))
   const plain = normalize(name.replace(/\.[a-z]{2,}$/i, ''))
   // The name is in the address itself: apollo.io for "Apollo", cal.com for "Cal.com".
-  if (plain.length > 2 && (label === plain || normalize(host) === normalize(name))) return url.href
+  if (plain.length > 1 && (label === plain || normalize(host) === normalize(name))) return url.href
   const text = await open(url.href)
   return text && names(text, name) ? url.href : null
 }
@@ -124,7 +132,7 @@ export async function checkCompare(
   }
   const unique = <T extends { name: string }>(items: (T | null)[]) =>
     items.filter((x): x is T => !!x).filter((x, i, all) => all.findIndex((y) => normalize(y.name) === normalize(x.name)) === i)
-  const of = (kind: 'rivals' | 'places') => part.answers.find((a) => a.topic.kind === kind)
+  const of = (kind: 'rivals' | 'places' | 'listings') => part.answers.find((a) => a.topic.kind === kind)
 
   const tools = Promise.all(arr(raw.tools).map(obj).map(async (t): Promise<Research['tools'][number] | null> => {
     const answer = part.answers[Number(t.answer) - 1]
@@ -166,12 +174,26 @@ export async function checkCompare(
     return base && how ? { ...base, how } : null
   }))
 
+  const listingsAnswer = of('listings')
+  const listings = !listingsAnswer ? [] : Promise.all(arr(raw.listings).map(obj).slice(0, 8).map(async (l) => {
+    const base = await named(l, listingsAnswer)
+    const how = clean(l.how, { max: 200 })
+    return base && how ? { ...base, kind: clean(l.kind, { max: 40 }), free: typeof l.free === 'boolean' ? l.free : null, why: clean(l.why, { max: 240 }), how } : null
+  }))
+  // Goes out under the business's own name, so it may only repeat its own facts, not the research.
+  const plain_ = cleaner(sources)
+  const copy = obj(raw.listing_copy)
+  const tagline = plain_(copy.tagline, { max: 80 })
+  const description = plain_(copy.description, { max: 700 })
+
   const jobs = (await tools).filter((t) => t !== null)
   return {
     checked_on: new Date().toISOString().slice(0, 10),
     tools: jobs.filter((t, i) => jobs.findIndex((x) => x.job === t.job) === i),
     rivals: unique(await rivals),
     places: unique(await places),
+    listings: unique(await listings),
+    listing_copy: tagline && description ? { tagline, description } : null,
   }
 }
 
@@ -203,7 +225,7 @@ export async function compareStage(
     ),
   ].join('\n')
   const answer = await withRetry(until, (signal) =>
-    chatJSON(key, COMPARE_SYSTEM, prompt, { signal, maxOutputTokens: 8000, reasoningEffort: 'low', onUsage: counted(usage) }))
+    chatJSON(key, COMPARE_SYSTEM, prompt, { signal, maxOutputTokens: 10_000, reasoningEffort: 'low', onUsage: counted(usage) }))
     .catch(() => ({}))
   return await checkCompare(answer, context)
 }
@@ -215,5 +237,6 @@ export function researchFindings(research: Research | null): string {
     ...research.tools.map((t) => `Tool to ${t.job.charAt(0).toLowerCase()}${t.job.slice(1)}: ${t.options[t.pick].name}. ${t.why}`),
     ...research.rivals.map((r) => `Alternative: ${r.name}. ${r.strength} Our angle: ${r.angle}`),
     ...research.places.map((p) => `Place to find customers: ${p.name}. ${p.how}`),
+    ...(research.listings ?? []).slice(0, 4).map((l) => `Site to get listed on: ${l.name}${l.kind ? ` (${l.kind})` : ''}. ${l.how}`),
   ].join('\n')
 }

@@ -1,4 +1,5 @@
 import { allows, names } from './report.ts'
+import { type SearchReport, visibilityScore } from './shape.ts'
 
 const same = (got: unknown, want: unknown, what: string) => {
   if (got !== want) throw new Error(`${what}: got ${got}, want ${want}`)
@@ -26,4 +27,18 @@ Deno.test('robots.txt: own group first, then everyone', () => {
   same(allows('User-agent: GPTBot\nUser-agent: OAI-SearchBot\nDisallow: / # no', 'OAI-SearchBot'), false, 'shared group and comment')
   same(allows('User-agent: GPTBot\nDisallow: /', 'OAI-SearchBot'), true, 'training bot is separate')
   same(allows('User-agent: *\r\nDisallow: /\r\nAllow: /', 'Googlebot'), true, 'allow wins a tie')
+})
+
+Deno.test('visibility score: adds up, and leaves out what was not checked', () => {
+  const report = (named: number, answered: number, allowed: (boolean | null)[], own: boolean, reviewed = true) => ({
+    recommend: { questions: [0, 1, 2, 3, 4].map((i) => ({ named: i < named, on_site: i < answered ? 'x' : null })) },
+    site: { bots: allowed.map((a) => ({ allowed: a })), fixes: reviewed ? [{}] : [] },
+    trust: { sources: [{ own }] },
+  }) as unknown as SearchReport
+  const yes = [true, true, true, true]
+  same(visibilityScore(report(5, 5, yes, true))?.score, 100, 'everything')
+  same(visibilityScore(report(0, 0, [false, false, false, false], false))?.score, 0, 'nothing')
+  same(visibilityScore(report(1, 1, yes, false))?.score, 33, '8 + 5 + 20')
+  same(visibilityScore(report(5, 0, [null, null, null, null], true, false))?.score, 100, 'unknown parts do not count against it')
+  same(visibilityScore({ ...report(0, 0, yes, false), recommend: null })?.score, undefined, 'no score when AI was not asked')
 })

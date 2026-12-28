@@ -1,6 +1,7 @@
 import { cn } from '@/lib/utils'
 import { searchUrl } from '@/lib/links'
 import { ActionList, ActionRow, OpenLink } from './ActionList'
+import { CopyButton } from './CopyButton'
 import type { Research } from './types'
 
 /** Opens the confirmed address, or a search when we could not confirm one. */
@@ -67,6 +68,53 @@ export function ToolsSection({ research }: { research: Research }) {
           />
         )
       })}
+    </ActionList>
+  )
+}
+
+/** Launch sites, review sites and directories that fit the business, with text to paste into them. */
+export function ListingsSection({ research }: { research: Research }) {
+  const { listings = [], listing_copy: copy } = research
+  if (!listings.length) return null
+  return (
+    <ActionList title="Get listed" note={`Checked ${when(research.checked_on)}`} show={6}>
+      {[
+        copy && (
+          <ActionRow
+            key="copy"
+            text="Use this text for every listing."
+            actions={<CopyButton text={`${copy.tagline}\n\n${copy.description}`} label="Copy text" />}
+            moreLabel="Read"
+            more={
+              <>
+                <p className="font-medium text-ink">{copy.tagline}</p>
+                <p>{copy.description}</p>
+              </>
+            }
+          />
+        ),
+        ...listings.map((l) => (
+          <ActionRow
+            key={l.name}
+            text={
+              <>
+                <span className="font-medium">{l.name}:</span> {l.how}
+              </>
+            }
+            note={l.free === null ? undefined : l.free ? 'Free' : 'Paid'}
+            actions={<Visit name={l.name} url={l.url} about="submit listing" />}
+            more={
+              <>
+                <p>
+                  {l.kind && <span className="text-ink">{l.kind}. </span>}
+                  {l.why}
+                </p>
+                <p>Search for your company there first. You may already have a page to claim.</p>
+              </>
+            }
+          />
+        )),
+      ]}
     </ActionList>
   )
 }

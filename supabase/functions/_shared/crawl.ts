@@ -290,7 +290,9 @@ function metaContent(html: string, attr: string, value: string): string {
   const tagRe = new RegExp(`<meta[^>]+${attr}\\s*=\\s*["']${value.replace(':', '\\:')}["'][^>]*>`, 'i')
   const tag = tagRe.exec(html)?.[0]
   if (!tag) return ''
-  return /content\s*=\s*["']([^"']*)["']/i.exec(tag)?.[1] ?? ''
+  // The closing quote must match the opening one, or "We're here" would end at the apostrophe.
+  const [, double, single] = /\scontent\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tag) ?? []
+  return double ?? single ?? ''
 }
 
 /** Strips markup, keeps title/meta/og lines labeled, caps length. */
@@ -306,7 +308,7 @@ function htmlToText(html: string): { title: string; text: string } {
     html
       .replace(/<!--[\s\S]*?-->/g, ' ')
       .replace(/<(script|style|noscript|svg|template)\b[\s\S]*?<\/\1\s*>/gi, ' ')
-      .replace(/<(?:br|\/p|\/div|\/li|\/h[1-6]|\/tr|\/section|\/article|\/header|\/footer)[^>]*>/gi, '\n')
+      .replace(/<(?:br|p|h[1-6]|\/p|\/div|\/li|\/h[1-6]|\/tr|\/section|\/article|\/header|\/footer|\/nav|\/title)\b[^>]*>/gi, '\n')
       .replace(/<[^>]+>/g, ' '),
   )
     .replace(/[ \t\r]+/g, ' ')
@@ -395,8 +397,20 @@ export async function crawlSite(
     )
   }
 
+  let homeText = htmlToText(homepage.html)
+  // Some sites answer with an empty page at one of example.com and www.example.com, and with the real one at the other.
+  if (homeText.text.length < MIN_TOTAL_TEXT_CHARS && home.url.pathname === '/') {
+    try {
+      const other = new URL(homepage.finalUrl.origin)
+      other.hostname = other.hostname.startsWith('www.') ? other.hostname.slice(4) : `www.${other.hostname}`
+      const page = await fetchHtml(await validateTarget(other.href, net), budget, deadline, net)
+      const text = htmlToText(page.html)
+      if (text.text.length > homeText.text.length) [homepage, homeText] = [page, text]
+    } catch {
+      // there is no other address, so the short page is what the site has
+    }
+  }
   const socialLinks = extractSocialLinks(homepage.html)
-  const homeText = htmlToText(homepage.html)
   const pages: CrawledPage[] = [
     { url: homepage.finalUrl.href, title: homeText.title, text: homeText.text, html: homepage.html },
   ]
@@ -471,6 +485,9 @@ export async function readRobots(
   return { state: 'unknown' }
 }
 
+/** A description someone could use. "Support" or "Home" says nothing about a company. */
+const describes = (text: string) => text.length >= 25 && text.split(' ').length >= 4
+
 /** Name and description as the site states them in its own tags. For when there is no AI to read the text. */
 export function statedProfile(html: string, address: string): { name: string; description: string } {
   const tag = (attr: 'name' | 'property', key: string) => decodeEntities(metaContent(html, attr, key)).replace(/\s+/g, ' ').trim()
@@ -481,5 +498,10 @@ export function statedProfile(html: string, address: string): { name: string; de
   const parts = title.split(/\s+[|\-–—·•:]\s+|:\s+/).map((p) => p.trim()).filter(Boolean)
   const match = parts.find((p) => key(p) && (key(p) === key(domain) || key(domain).startsWith(key(p)) || key(p).startsWith(key(domain))))
   const name = tag('property', 'og:site_name') || match || domain.charAt(0).toUpperCase() + domain.slice(1)
-  return { name: name.slice(0, 80), description: (tag('name', 'description') || tag('property', 'og:description')).slice(0, 600) }
+  const description = [tag('name', 'description'), tag('property', 'og:description')].find(describes) ??
+    // Else the first full sentences on the page. Empty when there are none, so the visitor writes it.
+    htmlToText(html).text.split('\n').map((line) => line.trim())
+      .filter((line) => /[.!?]$/.test(line) && line.split(' ').length >= 7 && !/^(TITLE|META|OG) |cookie|javascript|©/i.test(line))
+      .slice(0, 2).join(' ')
+  return { name: name.slice(0, 80), description: description.slice(0, 600) }
 }

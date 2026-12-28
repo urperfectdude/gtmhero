@@ -8,7 +8,7 @@ import { chatJSON, searchAnswer, type SearchAnswer } from '../../supabase/functi
 import { readPage, readRobots } from '../../supabase/functions/_shared/crawl.ts'
 import { arr, cleaner, hostOf, normalize, obj, type Sources, str } from './check.ts'
 import { inert, RULES } from './prompts.ts'
-import type { SearchReport } from './shape.ts'
+import { type SearchReport, visibilityScore } from './shape.ts'
 
 export const STAGE_MS = 60_000 // ends before the stage's 75 s lease
 const RETRY_NEEDS_MS = 20_000
@@ -294,6 +294,8 @@ export function findings(report: SearchReport | null): string {
   if (!report) return ''
   const { recommend, site, trust } = report
   const lines: string[] = []
+  const visibility = visibilityScore(report)
+  if (visibility) lines.push(`AI visibility score: ${visibility.score} out of 100.`)
   if (recommend) lines.push(`AI search named the business in ${recommend.questions.filter((q) => q.named).length} of ${recommend.questions.length} buyer questions.`)
   if (recommend?.win_first) lines.push(`Question to win first: "${recommend.win_first.question}" ${recommend.win_first.how}`)
   const blocked = site?.bots.filter((b) => b.allowed === false).map((b) => b.used_by) ?? []

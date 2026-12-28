@@ -119,6 +119,36 @@ export interface Research {
   }[]
   rivals: { name: string; url: string | null; price: string; strength: string; angle: string }[]
   places: { name: string; url: string | null; how: string }[]
+  /** Launch sites, directories and review sites to be on. Missing in research from before it was asked. */
+  listings?: { name: string; url: string | null; kind: string; free: boolean | null; why: string; how: string }[]
+  /** Ready to paste into a listing. */
+  listing_copy?: { tagline: string; description: string } | null
+}
+
+/** How visible the business is to AI search, out of 100, worked out from the report's own counts. A part
+ * we could not check is left out and the rest is scaled. Null when AI could not be asked. */
+export function visibilityScore({ recommend, site, trust }: SearchReport): { score: number; parts: { label: string; points: number; of: number }[] } | null {
+  if (!recommend?.questions.length) return null
+  const total = recommend.questions.length
+  const named = recommend.questions.filter((q) => q.named).length
+  const parts = [{ label: `AI names you in ${named} of ${total} buyer questions`, share: named / total, of: 40 }]
+  // Without fixes the pages could not be reviewed, so nothing is known about their answers.
+  if (site?.fixes.length) {
+    const answered = recommend.questions.filter((q) => q.on_site).length
+    parts.push({ label: `Your site answers ${answered} of ${total} buyer questions`, share: answered / total, of: 25 })
+  }
+  const known = site?.bots.filter((b) => b.allowed !== null) ?? []
+  if (known.length) {
+    const open = known.filter((b) => b.allowed).length
+    parts.push({ label: `${open} of ${known.length} AI search tools may read your site`, share: open / known.length, of: 20 })
+  }
+  if (trust) {
+    const cited = trust.sources.some((s) => s.own)
+    parts.push({ label: cited ? 'AI uses your site as a source' : 'AI does not use your site as a source', share: cited ? 1 : 0, of: 15 })
+  }
+  const possible = parts.reduce((sum, p) => sum + p.of, 0)
+  const earned = parts.reduce((sum, p) => sum + p.share * p.of, 0)
+  return { score: Math.round((earned / possible) * 100), parts: parts.map(({ label, share, of }) => ({ label, points: Math.round(share * of), of })) }
 }
 
 export type Stage = 'crawl' | 'understand' | 'focus' | 'search' | 'report' | 'research' | 'compare' | 'plan' | 'week'

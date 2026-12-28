@@ -13,7 +13,7 @@ const baseField =
   'w-full rounded-lg border border-control bg-white px-3 py-2 text-base text-ink placeholder:text-muted read-only:bg-canvas focus-visible:outline-offset-0 disabled:bg-sunk disabled:text-body aria-invalid:border-danger sm:text-sm'
 
 /** Set by FieldGroup, so the control inside it is tied to its label, hint and error. */
-const FieldContext = createContext<{ id: string; describedBy?: string; invalid?: boolean } | null>(null)
+const FieldContext = createContext<{ id: string; describedBy?: string; invalid?: boolean; required?: boolean } | null>(null)
 
 function useFieldProps(id: string | undefined, describedBy: string | undefined) {
   const field = useContext(FieldContext)
@@ -21,6 +21,7 @@ function useFieldProps(id: string | undefined, describedBy: string | undefined) 
     id: id ?? field?.id,
     'aria-describedby': describedBy ?? field?.describedBy,
     'aria-invalid': field?.invalid || undefined,
+    'aria-required': field?.required || undefined,
   }
 }
 
@@ -93,7 +94,7 @@ export function FieldGroup({
     <>
       {label}
       {optional && <span className="font-normal text-muted">Optional</span>}
-      {required && <span className="font-normal text-accent-ink">Required</span>}
+      {required && <span aria-hidden="true" className="-ml-1.5 text-danger">*</span>}
       {tag && <span className="rounded-full bg-accent-100 px-2.5 py-0.5 text-xs text-accent-ink">{tag}</span>}
     </>
   )
@@ -107,7 +108,7 @@ export function FieldGroup({
       ) : (
         <Label htmlFor={id} className={labelHidden ? 'sr-only' : undefined}>{labelText}</Label>
       )}
-      <FieldContext.Provider value={group ? null : { id, describedBy, invalid: !!error }}>{children}</FieldContext.Provider>
+      <FieldContext.Provider value={group ? null : { id, describedBy, invalid: !!error, required }}>{children}</FieldContext.Provider>
       {hint && (
         <p id={hintId} className="mt-1 text-xs text-muted">
           {hint}

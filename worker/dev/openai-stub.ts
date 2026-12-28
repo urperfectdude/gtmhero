@@ -202,6 +202,12 @@ function gtm(task: string, user: string) {
       tools: [1, 2, 3, 4].map((answer) => ({ answer, options, pick: 1, why: 'It does the most.' })),
       rivals: [{ name: 'GroomPro', website: 'groompro.test', price: lies ? '$777 a month' : '$30 a month', strength: 'It is well known.', angle: 'Offer text reminders without a contract.' }, { name: 'PawBook', website: 'paws.gtm-smoke.test', price: '', strength: 'x', angle: 'x' }],
       places: [{ name: 'Groomer Forum', website: 'https://groomerforum.test/start', how: 'Answer one question a day.' }, { name: 'Local Meetup', website: 'made-up-address.test', how: 'Join the next one.' }],
+      listings: [
+        { name: 'Product Hunt', website: 'https://www.producthunt.com/made-up-page', kind: 'Launch site', free: true, why: 'Early adopters look for new tools there.', how: 'Prepare a launch page and pick a date.' },
+        { name: 'GroomPro Directory', website: 'made-up-address.test', kind: 'Directory', free: null, why: 'Salon owners compare tools there.', how: 'Send in your details.' },
+        { name: 'Never Named Site', website: 'evil.test', kind: 'Directory', free: true, why: 'x', how: 'Sign up.' },
+      ],
+      listing_copy: { tagline: 'Booking by text for dog groomers', description: 'A booking tool for dog groomers. Clients book by text and get a reminder the day before.' },
     }
   }
   if (task === 'choose the focus for the next 90 days') {
@@ -279,7 +285,7 @@ async function search(req: Request) {
   const body = await req.json()
   await sleep(chatDelay)
   if (String(body.instructions).includes("buyer's guide")) {
-    const text = 'PaidTool (paidtool.test) costs $49 a month. FreeTool (freetool.test) is free, then $12 a month. GroomPro (groompro.test) costs $30 a month. PawBook is new. Groomer Forum is active, and Local Meetup runs monthly.'
+    const text = 'PaidTool (paidtool.test) costs $49 a month. FreeTool (freetool.test) is free, then $12 a month. GroomPro (groompro.test) costs $30 a month. PawBook is new. Groomer Forum is active, and Local Meetup runs monthly. List it on Product Hunt (producthunt.com), which is free, and in the GroomPro Directory.'
     return json({
       model: body.model,
       usage: { input_tokens: 9000, output_tokens: 300 },

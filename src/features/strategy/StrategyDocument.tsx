@@ -11,12 +11,12 @@ import { DeleteStrategy } from './DeleteStrategy'
 import { Progress } from './Progress'
 import { isOwnId, strategyErrorText, useStrategyAction } from './queries'
 import { downloadReminder, googleWeekly } from './reminder'
-import { RivalsSection, ToolsSection, Visit } from './ResearchSections'
+import { ListingsSection, RivalsSection, ToolsSection, Visit } from './ResearchSections'
 import { SearchReportSection } from './SearchReportSection'
 import { PlanChat } from './PlanChat'
 import { ShareWithExperts } from './ShareWithExperts'
 import { doneTasks } from './storage'
-import type { StrategyResult, StrategyView } from './types'
+import { type StrategyResult, type StrategyView, visibilityScore } from './types'
 import { Understood } from './Understood'
 import { useCreateContent } from './useCreateContent'
 
@@ -35,6 +35,8 @@ export function StrategyDocument({ token, view, result }: { token: string; view:
   const minutes = tasks.reduce((sum, t) => sum + t.minutes, 0)
   const finished = tasks.filter((t) => done.includes(t.task)).length
 
+  const visibility = view.search_report && visibilityScore(view.search_report)
+
   const checkIn = `Check your ${company} plan`
   const checkInNotes = `Tick off what is done and pick the next step.\n${window.location.href}`
 
@@ -49,7 +51,7 @@ export function StrategyDocument({ token, view, result }: { token: string; view:
       <header>
         <p className="type-label text-accent-ink">Your free GTM strategy</p>
         <h1 className="type-h1 mt-2 break-words text-balance">{company}</h1>
-        <dl className="mt-4 grid gap-x-8 gap-y-3 sm:grid-cols-2">
+        <dl className="mt-4 grid gap-x-8 gap-y-3 sm:grid-cols-[1fr_1fr_auto]">
           <div>
             <dt className="text-sm text-muted">Focus on</dt>
             <dd className="mt-0.5 font-medium">{result.segment.name}</dd>
@@ -58,6 +60,12 @@ export function StrategyDocument({ token, view, result }: { token: string; view:
             <dt className="text-sm text-muted">Reach them by</dt>
             <dd className="mt-0.5 font-medium">{result.channels.map((c) => c.name).join(', ')}</dd>
           </div>
+          {visibility && (
+            <div>
+              <dt className="text-sm text-muted">AI visibility</dt>
+              <dd className="mt-0.5 font-medium">{visibility.score} out of 100</dd>
+            </div>
+          )}
         </dl>
         <div className="mt-5 flex flex-wrap gap-2 print:hidden">
           {!isOwnId(token) && <CopyButton text={window.location.href} label="Copy link" icon={Link2} />}
@@ -185,6 +193,8 @@ export function StrategyDocument({ token, view, result }: { token: string; view:
           )),
         ]}
       </ActionList>
+
+      {view.research && <ListingsSection research={view.research} />}
 
       {view.research && <RivalsSection research={view.research} />}
 

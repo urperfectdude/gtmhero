@@ -68,7 +68,7 @@ export function ActionRow({
 }
 
 /** A titled list of rows. Shows the first few, so the page never looks like a wall. */
-export function ActionList({ title, note, show = 4, children }: { /** Leave out when the page heading already names the list. */ title?: string; note?: string; show?: number; children: (React.ReactElement | null | false | undefined | '')[] }) {
+export function ActionList({ title, note, before, show = 4, children }: { /** Leave out when the page heading already names the list. */ title?: string; note?: string; /** Shown between the title and the rows. */ before?: React.ReactNode; show?: number; children: (React.ReactElement | null | false | undefined | '')[] }) {
   const [all, setAll] = useState(false)
   const rows = children.filter((c) => !!c)
   const hidden = rows.length - show
@@ -82,6 +82,7 @@ export function ActionList({ title, note, show = 4, children }: { /** Leave out 
         </h2>
         {note && <p className="shrink-0 text-sm text-muted">{note}</p>}
       </div>}
+      {before}
       <ul className="divide-y divide-line rounded-xl border border-line bg-white">
         {rows.map((row, i) => (
           <li key={row.key ?? i} className={cn(!all && i >= show && 'hidden print:list-item')}>

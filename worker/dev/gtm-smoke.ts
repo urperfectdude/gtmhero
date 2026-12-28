@@ -198,9 +198,10 @@ try {
   const studied = await finished()
   const { research } = studied.view
   const researchCalls = await stubLog()
-  check('research: 6 searches and 5 other AI calls, all on the owner key', researchCalls.filter((l) => l.path === '/v1/responses').length === 6 && researchCalls.length === 11 && researchCalls.every((l) => l.key_last_four === 'OWNR'), researchCalls)
+  check('research: 7 searches and 5 other AI calls, all on the owner key', researchCalls.filter((l) => l.path === '/v1/responses').length === 7 && researchCalls.length === 12 && researchCalls.every((l) => l.key_last_four === 'OWNR'), researchCalls)
   check('research: four jobs, and without a budget the free tool wins', research?.tools.length === 4 && research.tools.every((t: { pick: number; options: { name: string }[] }) => t.options[t.pick].name === 'FreeTool'), research?.tools)
   check('research: only confirmed addresses become links', research?.tools[0].options[1].url === 'https://freetool.test/' && research.tools[0].options[0].url === null && research.places[0].url === 'https://groomerforum.test/start' && research.places[1].url === null, research)
+  check('research: listings are only sites the search named, with text to paste', research?.listings.map((l: { name: string }) => l.name).join() === 'Product Hunt,GroomPro Directory' && research.listings[0].url === 'https://www.producthunt.com/' && !!research.listing_copy?.tagline, research?.listings)
   check('research: the business is not its own rival', research?.rivals.length === 1 && research.rivals[0].price === '$30 a month', research?.rivals)
   check('research: raw answers are not kept', !JSON.stringify((await row(studied.token)).pending).includes('GroomPro'))
   await stub('/__reset')

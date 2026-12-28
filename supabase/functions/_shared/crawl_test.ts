@@ -126,6 +126,16 @@ Deno.test('pinnedFetch: chunked, gzip, byte cap and timeout', async () => {
   })
 })
 
+Deno.test('an empty page at one address: the real homepage at www is read instead', async () => {
+  await withServer((req) => req.headers.get('host')?.startsWith('www.') ? html(text) : html('Support'), async (port) => {
+    const net = fakeNet(port, { 'pawbook.test': [[PUBLIC]], 'www.pawbook.test': [[PUBLIC]], 'inside.test': [[PUBLIC]], 'www.inside.test': [['10.0.0.1']] })
+    const { pages } = await crawlSite('http://pawbook.test/', { net })
+    assert(pages[0].url === 'http://www.pawbook.test/' && pages[0].text.includes('dog groomers'), `read ${pages[0].url}`)
+    await crawlSite('http://inside.test/', { net }).catch(() => {})
+    assert(!net.dialled.includes('10.0.0.1'), 'the other address is checked like any other')
+  })
+})
+
 Deno.test('statedProfile: name and description from the site itself', () => {
   const name = (html: string, url = 'https://www.pawbook.com/') => statedProfile(html, url).name
   assert(name('<title>Booking for groomers | PawBook</title>') === 'PawBook', 'the part that matches the address')
@@ -134,4 +144,8 @@ Deno.test('statedProfile: name and description from the site itself', () => {
   assert(name('<title>Home</title>') === 'Pawbook', 'the address when nothing matches')
   const page = '<meta name="description" content="Booking for\n dog groomers.">'
   assert(statedProfile(page, 'https://pawbook.com').description === 'Booking for dog groomers.', 'description on one line')
+  const about = (html: string) => statedProfile(html, 'https://pawbook.com').description
+  assert(about(`<meta name="description" content="We're the booking tool for groomers.">`) === "We're the booking tool for groomers.", 'an apostrophe does not end it')
+  assert(about('<title>Support</title><meta property="og:description" content="Support"><p>Support</p>') === '', 'one word is not a description')
+  assert(about('<meta name="description" content="Home"><nav>Pricing About Blog Contact Login Start Now</nav><p>PawBook helps dog groomers take bookings by text.</p>') === 'PawBook helps dog groomers take bookings by text.', 'a sentence from the page instead')
 })
